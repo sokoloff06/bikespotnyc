@@ -1,20 +1,40 @@
-import java.util.Properties
-import java.io.FileInputStream
+import java.util.Base64
+import java.io.File
 
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
     id("com.google.gms.google-services")
+    id("com.google.firebase.firebase-perf")
+    id("com.google.firebase.crashlytics")
     // END: FlutterFire Configuration
-    id("kotlin-android")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    // The Flutter Gradle Plugin must be applied after the Android Gradle plugin.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val keystoreProperties = Properties()
-val keystorePropertiesFile = rootProject.file("key.properties")
-if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+val flutterRoot = rootProject.projectDir.parentFile
+fun readSecret(filename: String): String? {
+    val f = File(flutterRoot, filename)
+    return if (f.exists()) f.readText().trim() else null
+}
+
+// Auto-decode Base64 Keystore to android/keystore.jks
+val keystoreFile = rootProject.file("keystore.jks")
+val keystoreBase64 = readSecret("ANDROID_KEYSTORE_BASE64.txt")
+if (keystoreBase64 != null && !keystoreFile.exists()) {
+    try {
+        val decoded = Base64.getDecoder().decode(keystoreBase64.replace("\\s+".toRegex(), ""))
+        keystoreFile.writeBytes(decoded)
+    } catch (e: Exception) {
+        println("Warning: Could not decode ANDROID_KEYSTORE_BASE64.txt")
+    }
+}
+
+// Auto-copy Google Services JSON to android/app/google-services.json
+val googleServicesDest = file("google-services.json")
+val googleServicesSrc = readSecret("GOOGLE_SERVICES_JSON.txt")
+if (googleServicesSrc != null && !googleServicesDest.exists()) {
+    googleServicesDest.writeText(googleServicesSrc)
 }
 
 android {
@@ -25,10 +45,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
-    }
-
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
     }
 
     defaultConfig {
@@ -52,10 +68,10 @@ android {
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
             } else {
-                keyAlias = keystoreProperties["keyAlias"] as String
-                keyPassword = keystoreProperties["keyPassword"] as String
-                storeFile = keystoreProperties["storeFile"]?.let { file(it) }
-                storePassword = keystoreProperties["storePassword"] as String
+                keyAlias = readSecret("ANDROID_KEYALIAS_NAME.txt")
+                keyPassword = readSecret("ANDROID_KEYALIAS_PASS.txt")
+                storeFile = keystoreFile
+                storePassword = readSecret("ANDROID_KEYSTORE_PASS.txt")
             }
         }
     }
@@ -72,4 +88,10 @@ android {
 
 flutter {
     source = "../.."
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+    }
 }

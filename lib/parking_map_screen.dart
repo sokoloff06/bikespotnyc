@@ -154,8 +154,11 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
 
     final mapWidget = mapbox.MapWidget(
       key: const ValueKey("mapboxMap"),
-      cameraOptions: initialCamera,
       styleUri: mapbox.MapboxStyles.MAPBOX_STREETS,
+      viewport: mapbox.CameraViewportState(
+        center: mapbox.Point(coordinates: _nycCenter),
+        zoom: 12.0,
+      ),
       onMapCreated: _onMapCreated,
       onMapIdleListener: _onMapIdle,
     );
@@ -269,7 +272,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
           layer.circleOpacityExpression = [
             'match',
             ['get', 'cluster_id'],
-            ?feature.properties['cluster_id'],
+            feature.properties['cluster_id']!,
             0.5,
             1,
           ];
@@ -312,7 +315,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
             layer.circleOpacityExpression = [
               'match',
               ['get', 'cluster_id'],
-              ?feature.properties['cluster_id'],
+              feature.properties['cluster_id']!,
               1,
               1,
             ];

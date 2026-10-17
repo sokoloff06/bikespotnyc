@@ -63,7 +63,6 @@ class DefaultFirebaseOptions {
     projectId: 'bikespot-nyc',
     storageBucket: 'bikespot-nyc.firebasestorage.app',
   );
-
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyAbcSQ9PEAnTI9n16hEelPd0ZuJQhidBrw',
     appId: '1:557379891934:ios:19c9ade07b92233639884f',

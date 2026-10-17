@@ -27,8 +27,17 @@ class ParkingSpotDetails extends StatelessWidget {
 
     if (!context.mounted) return;
 
+    const myMaps = <MapApp>[
+      MapApp.apple,
+      MapApp.google,
+      MapApp.waze,
+    ];
+
     if (Platform.isIOS) {
-      final availableMaps = await MapLauncher.installedMaps;
+      final directionsRequest = MapLauncher.directions(
+        LocationCoords(lat, lng),
+      );
+      final availableMaps = await directionsRequest.getSupportedMaps(myMaps);
       // Use CupertinoActionSheet for iOS
       showCupertinoModalPopup(
         context: context,
@@ -38,14 +47,10 @@ class ParkingSpotDetails extends StatelessWidget {
           actions: <CupertinoActionSheetAction>[
             for (var map in availableMaps)
               CupertinoActionSheetAction(
-                child: Text(map.mapName),
+                child: Text(map.name),
                 onPressed: () {
                   Navigator.pop(context);
-                  map.showDirections(
-                    destination: Coords(lat, lng),
-                    destinationTitle: title,
-                    directionsMode: DirectionsMode.bicycling,
-                  );
+                  map.show();
                 },
               ),
           ],
@@ -68,11 +73,15 @@ class ParkingSpotDetails extends StatelessWidget {
         } else {
           // Fallback if the specific intent fails (e.g., Google Maps not installed).
           // We can open the location in any available map app.
-          await MapLauncher.showMarker(
-            mapType: (await MapLauncher.installedMaps).first.mapType,
-            coords: Coords(lat, lng),
-            title: title,
+          final markerRequest = MapLauncher.marker(
+            LocationCoords(lat, lng),
           );
+          final availableMaps = await markerRequest.getSupportedMaps(myMaps);
+          if (availableMaps.isNotEmpty) {
+            await availableMaps.first.show();
+          } else {
+            throw 'No map apps installed';
+          }
         }
       } catch (e) {
         if (context.mounted) {

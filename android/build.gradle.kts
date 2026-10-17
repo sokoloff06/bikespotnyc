@@ -17,6 +17,12 @@ subprojects {
 }
 subprojects {
     project.evaluationDependsOn(":app")
+
+    // Workaround for Flutter 3.38+ and AGP 9: Mapbox assumes the Kotlin plugin is 
+    // already applied by Flutter, but modern Flutter templates skip this.
+    if (project.name == "mapbox_maps_flutter_mobile") {
+        project.pluginManager.apply("org.jetbrains.kotlin.android")
+    }
 }
 
 tasks.register<Delete>("clean") {
