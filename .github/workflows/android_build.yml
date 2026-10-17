@@ -39,7 +39,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.38.1' # Specify your Flutter version
+          flutter-version: '3.47.7' # Updated to match map_launcher requirements
 
       - name: Get packages
         run: flutter pub get
