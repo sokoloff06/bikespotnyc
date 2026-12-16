@@ -8,7 +8,6 @@ on:
       - 'android/**'
       - 'lib/**'
       - '.github/workflows/android_build.yml'
-      - 'distribution/whatsnew/**'
       - 'pubspec.yaml'
   pull_request:
     branches:
@@ -25,7 +24,11 @@ on:
         options:
           - internal
           - production
-        default: 'production'
+        default: 'internal'
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build_android:
@@ -117,7 +120,7 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.DEPLOY_SERVICE_ACCOUNT_JSON }}
           packageName: com.visokolov.bikespotnyc # Replace with your app's package name
           releaseFiles: app/build/outputs/bundle/release/*.aab
-          track: ${{ github.event.inputs.track || 'production' }} # Use 'production', 'beta', or 'alpha' for other tracks
+          track: ${{ github.event.inputs.track || 'internal' }} # Use 'production', 'beta', or 'alpha' for other tracks
           status: completed
           releaseName: 1.2.0
           whatsNewDirectory: distribution/whatsnew
