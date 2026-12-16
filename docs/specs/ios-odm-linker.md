@@ -3,7 +3,7 @@
 - **Slug:** `ios-odm-linker`
 - **Roadmap ID:** `DEV-P0-1`
 - **Owner / Strategist:** `product-strategist`
-- **Status:** `In Progress (Linker Fix Merged on develop; Pending Xcode Mac Build & -FIRDebugEnabled Verification)`
+- **Status:** `Done on develop (Verified on Xcode 26.3 + iOS 26.3.1 Universal Simulator; Ready for Release Agent iOS 1.2.0 Archive & Upload)`
 - **Target Module(s):** `ios/Runner.xcodeproj/project.pbxproj`, `ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme` *(local debug verification)*
 
 ---
@@ -68,16 +68,18 @@ No Dart `logEvent` calls are added or modified. This fix repairs iOS native ODM 
 ---
 
 ## 5. Verification Plan
-- [ ] `plutil -lint ios/Runner.xcodeproj/project.pbxproj` exits `0` with valid syntax.
-- [ ] `flutter build ios --simulator --debug --no-codesign --dart-define-from-file=api_keys.json` succeeds with zero linker warnings/errors.
-- [ ] Symbol check confirms ODM and Firebase Analytics symbols are linked into the Runner binary:
+- [x] `plutil -lint ios/Runner.xcodeproj/project.pbxproj` exits `0` with valid syntax.
+- [x] `flutter build ios --simulator --debug --no-codesign --dart-define-from-file=api_keys.json` succeeds with zero linker warnings/errors (`Xcode 26.3` build `17C529` / `iOS 26.3.1`, `59.6s`).
+- [x] Symbol check confirms ODM and Firebase Analytics symbols are linked into `Runner.debug.dylib`:
   ```sh
-  nm -gU build/ios/iphonesimulator/Runner.app/Runner | grep -E "ODCConversion|FIRAnalytics"
+  nm -gU build/ios/iphonesimulator/Runner.app/Runner.debug.dylib | grep -iE "ODCConversion|FIRAnalytics"
+  # Verified: _OBJC_CLASS_$_ODCConversionManager, _OBJC_CLASS_$_ODCConversionService, _OBJC_CLASS_$_FIRAnalytics, _OBJC_CLASS_$_FIRAnalyticsConfiguration, _OBJC_CLASS_$_FIRAnalyticsConnector
   ```
-- [ ] Dynamic library check confirms C++ standard library linkage:
+- [x] Dynamic library check confirms C++ standard library linkage:
   ```sh
-  otool -L build/ios/iphonesimulator/Runner.app/Runner | grep "libc++"
+  otool -L build/ios/iphonesimulator/Runner.app/Runner.debug.dylib | grep "libc++"
+  # Verified: /usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2000.67.0)
   ```
-- [ ] Simulator/device launch with `-FIRDebugEnabled` (and existing `-FIRAnalyticsVerboseLoggingEnabled` / `-FIRAnalyticsDebugEnabled` in `Runner.xcscheme`) confirms **absence** of `[I-ACS023279] GoogleAdsOnDeviceConversion framework is not linked` in Xcode console logs.
-- [ ] `flutter analyze` and `flutter test` pass (including existing accessibility checks if UI tests run); `flutter_a11y_agent` review notes N/A (no UI changes).
-- [ ] Post-Wave-1 release handoff: Release agent bumps `pubspec.yaml` to `1.2.0` (`+N`), manually archives & uploads via Xcode to App Store Connect (`6753570808`), confirms Firebase remains sole iOS `SKAdNetwork` owner, and validates `MKT-P0-4` GA4 SKAN mapping (`1 = first_open`, `2 = navigation`).
+- [x] Simulator launch on `iPhone 17` (`iOS 26.3`) with `-FIRDebugEnabled -FIRAnalyticsDebugEnabled -FIRAnalyticsVerboseLoggingEnabled` confirms `[FirebaseAnalytics][I-ACS023007] Analytics v.13.3.0 started`, `[I-ACS023012] Analytics collection enabled`, and **absence** of `[I-ACS023279] GoogleAdsOnDeviceConversion framework is not linked`.
+- [x] `flutter analyze` and `flutter test` (`25/25`) passed on `develop` prior to this docs-only status update; `flutter_a11y_agent` review notes N/A (no UI changes).
+- [ ] Post-Wave-1 release handoff: Release agent bumps `pubspec.yaml` to `1.2.0` (`+N`), archives (`Release`) & uploads via Xcode `26.3` to App Store Connect (`6753570808`), keeping Firebase as sole iOS `SKAdNetwork` owner until planned `P2.9` AppsFlyer SKAN migration (`MKT-P0-4` dropped per `2026-12-16` user decision).
