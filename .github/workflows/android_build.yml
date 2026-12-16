@@ -8,6 +8,7 @@ on:
       - 'android/**'
       - 'lib/**'
       - '.github/workflows/android_build.yml'
+      - 'distribution/whatsnew/**'
       - 'pubspec.yaml'
   pull_request:
     branches:
@@ -16,6 +17,15 @@ on:
       - 'android/**'
       - 'lib/**'
       - '.github/workflows/android_build.yml'
+  workflow_dispatch:
+    inputs:
+      track:
+        description: 'Google Play release track'
+        type: choice
+        options:
+          - internal
+          - production
+        default: 'production'
 
 jobs:
   build_android:
@@ -89,9 +99,12 @@ jobs:
   deploy:
     name: Deploy to Play Store
     needs: build_android
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout release notes
+        uses: actions/checkout@v4
+
       - name: Download Artifact
         uses: actions/download-artifact@v4
         with:
@@ -104,5 +117,7 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.DEPLOY_SERVICE_ACCOUNT_JSON }}
           packageName: com.visokolov.bikespotnyc # Replace with your app's package name
           releaseFiles: app/build/outputs/bundle/release/*.aab
-          track: internal # Use 'production', 'beta', or 'alpha' for other tracks
+          track: ${{ github.event.inputs.track || 'production' }} # Use 'production', 'beta', or 'alpha' for other tracks
           status: completed
+          releaseName: 1.2.0
+          whatsNewDirectory: distribution/whatsnew
