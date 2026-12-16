@@ -43,14 +43,16 @@ Refreshed `2026-12-16` from live MCP queries across GA4 (`properties/507306449`)
 ## 2. Google Ads (`customer_id: 9831047929` under MCC `1419337943`, `2025-10-01` – `2026-12-16`)
 
 ### Campaigns & Performance Windows
-| Campaign ID & Name | Status / Cap | Bidding / Geo / Lang | Window | Impr | Clicks | CTR | Avg CPC | Cost | Primary Conv | All Conv | Tracked CPA |
+- **Sole Paid Channel & `[DaD]` Spend Model:** BikeSpotNYC promotes exclusively in Google Ads under a **`$1.00/day` actual account spend cap** (`[DaD]sokolovv`). Nominal campaign budgets (`$50/d`, `$100/d`) act strictly as relative algorithmic priority weights, not literal daily spend caps. Never stop active campaigns (`23082239735`, `23244581198`), and verify every Google Ads change with the user first.
+
+| Campaign ID & Name | Status / Priority Budget | Bidding / Geo / Lang | Window | Impr | Clicks | CTR | Avg CPC | Cost | Primary Conv | All Conv | Tracked CPA |
 |---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **`23082239735`** `Bikes - Android ACi` | `ENABLED` / \$50/d | `MAXIMIZE_CONVERSIONS` (no tCPI) / `PRESENCE` NYC `1023191` / `en` `1000` | All-Time | 8,185 | 481 | 5.88% | \$0.64 | \$307.35 | 104.0 *(inflated)* | 193.0 | \$2.96 *(real `First open`: \$8.78)* |
+| **`23082239735`** `Bikes - Android ACi` | `ENABLED` / \$50/d priority | `MAXIMIZE_CONVERSIONS` (no tCPI) / `PRESENCE` NYC `1023191` / `en` `1000` | All-Time | 8,185 | 481 | 5.88% | \$0.64 | \$307.35 | 104.0 *(inflated)* | 193.0 | \$2.96 *(real `First open`: \$8.78)* |
 | `23082239735` *(90d)* | — | — | `2026-09-17`–`2026-12-16` | 1,915 | 110 | 5.74% | \$0.77 | \$84.50 | 8.0 | 21.0 | \$10.56 |
 | `23082239735` *(30d)* | — | — | `2026-11-16`–`2026-12-16` | 942 | 36 | 3.82% | \$0.72 | \$25.83 | 2.0 | 4.0 | \$12.91 |
-| **`23244581198`** `Bikes - iOS ACi` | `ENABLED` / \$100/d | `MAXIMIZE_CONVERSIONS` (no tCPI) / `PRESENCE` NYC `1023191` / `en` `1000` | All-Time | 17,878 | 317 | 1.77% | \$0.52 | \$166.42 | 6.0 | 6.0 | \$27.74 |
+| **`23244581198`** `Bikes - iOS ACi` | `ENABLED` / \$100/d priority | `MAXIMIZE_CONVERSIONS` (no tCPI) / `PRESENCE` NYC `1023191` / `en` `1000` | All-Time | 17,878 | 317 | 1.77% | \$0.52 | \$166.42 | 6.0 | 6.0 | \$27.74 |
 | `23244581198` *(90d / 30d)* | — | — | 90d / 30d | 4,700 / 1,868 | 60 / 18 | 1.28% / 0.96% | \$0.43 / \$0.56 | \$25.80 / \$10.04 | 0.0 / 0.0 | 0.0 / 0.0 | — |
-| `23847787387` `Bikes - Android ACi #2` | `PAUSED` / \$15/d | `PRESENCE_OR_INTEREST` *(fix to `PRESENCE` + delete `"aaa"` before unpausing)* | All-Time | 0 | 0 | — | — | \$0.00 | 0.0 | 0.0 | — |
+| `23847787387` `Bikes - Android ACi #2` | `PAUSED` / \$15/d priority | `PRESENCE_OR_INTEREST` *(fix to `PRESENCE` + delete `"aaa"` before unpausing)* | All-Time | 0 | 0 | — | — | \$0.00 | 0.0 | 0.0 | — |
 | `23124696869` / `23824959086` | `REMOVED` | Legacy ACi drafts | All-Time | 0 | 0 | — | — | \$0.00 | 0.0 | 0.0 | — |
 
 ### Conversion Breakdown & Ownership Bugs (`2025-10-01` – `2026-12-16`)
