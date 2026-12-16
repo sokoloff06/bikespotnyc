@@ -77,22 +77,12 @@ jobs:
             printf '%s' "$API_KEYS_JSON_BASE64" | tr -d '\r\n[:space:]' | base64 --decode > "$RUNNER_TEMP/api_keys.json"
           fi
 
-      - name: Generate Flutter iOS release config
+      - name: Build unsigned iOS release archive
         # Guardrail: never set FIREBASE_ANALYTICS_WITHOUT_ADID=true (strips GoogleAdsOnDeviceConversion).
         run: |
           xcodebuild -version
-          flutter build ios --config-only --release --no-codesign \
+          flutter build ipa --release --no-codesign \
             --dart-define-from-file="$RUNNER_TEMP/api_keys.json"
-
-      - name: Archive iOS release build
-        run: |
-          xcodebuild archive \
-            -workspace ios/Runner.xcworkspace \
-            -scheme Runner \
-            -configuration Release \
-            -destination "generic/platform=iOS" \
-            -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO
 
       - name: Export and upload to TestFlight (Cloud Signing)
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
@@ -114,7 +104,7 @@ jobs:
           chmod 600 "$ASC_KEY_PATH"
 
           xcodebuild -exportArchive \
-            -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
+            -archivePath build/ios/archive/Runner.xcarchive \
             -exportPath "$RUNNER_TEMP/export" \
             -exportOptionsPlist ios/Runner/ExportOptions.plist \
             -allowProvisioningUpdates \
