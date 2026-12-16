@@ -30,6 +30,8 @@ Only two custom events exist in `lib/parking_spot_details.dart`:
 
 GA4 currently defines **13 Key Events**: `5` non-deletable purchase/open defaults (`first_open`, `in_app_purchase`, `purchase`, `app_store_subscription_convert`, `app_store_subscription_renew`), `1` valid custom event (`navigation`), and **`7` deletable e-commerce/template events** (`session_start`, `add_to_wishlist`, `add_to_cart`, `begin_checkout`, `view_item`, `view_item_list`, `view_search_results`) — `session_start` should be unmarked as a Key Event because it leaked into Google Ads as an iOS `PURCHASE` Primary conversion.
 
+- **Planned MMP Layer (`P2.9` — [docs/specs/appsflyer-attribution.md](../../../docs/specs/appsflyer-attribution.md)):** When AppsFlyer (`appsflyer_sdk` v7) is integrated into `lib/core/analytics_service.dart`, keep **Firebase (`GoogleAppMeasurement`)** as the sole iOS `SKAdNetwork` owner (`setDisableSKAdNetwork(true)` / `AppsFlyerLibConfig.plist` `disable_skadnetwork = true` on AppsFlyer, unless atomically setting `GOOGLE_ANALYTICS_REGISTRATION_WITH_AD_NETWORK_ENABLED = NO` in `Info.plist`) and never mark AppsFlyer conversions as `Primary` alongside Firebase `First open` in Google Ads `9831047929`.
+
 ## Standard Growth Audit Workflow
 
 1. **Pull Funnel & Key Event Health (`google-analytics` MCP):** Run `run_report` on `properties/507306449` split by `platform` (`iOS` vs. `Android`) for `30daysAgo`–`yesterday` and `2025-10-02`–`yesterday` checking `activeUsers`, `newUsers`, `sessions`, `engagedSessions`, `dauPerMau`, `wauPerMau`, `first_open`, `parking_details`, `navigation`, `app_remove`, and `app_exception`. Cross-check `FirebaseAnalytics.instance.logEvent` in `lib/` against `list_key_events`.
