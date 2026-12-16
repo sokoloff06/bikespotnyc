@@ -87,8 +87,8 @@
 | Spec | Status | Branch / Worktree | Notes |
 | :--- | :--- | :--- | :--- |
 | `_template.md` | Template Ready | — | Copy to `docs/specs/<feature-slug>.md` before implementation |
-| `dev-p0-1-ios-odm-linker` *(proposed)* | Planned (`P0`) | — | Fix `OTHER_LDFLAGS` (`$(inherited)`, `-lc++`), validate ODM via `-FIRDebugEnabled`, ship iOS `1.2.0` |
-| `dev-p0-2-analytics-modularize` *(proposed)* | Planned (`P0`) | — | Extract `lib/core/analytics_service.dart`, move `parking_details` to tap, remove legacy `blueprint.md` |
-| `dev-p1-1-review-prompt-ab` *(proposed)* | Planned (`P1`) | — | Remote Config `review_prompt_variant` + non-gated indie `in_app_review` & share prompt |
-| `dev-p2-1-street-metadata` *(proposed)* | Planned (`P2.1`) | — | Expose `ifoaddress`/`onstreet`/`fromstreet`/`tostreet`/`ntaname` + 1-tap Street View |
+| [ios-odm-linker.md](./specs/ios-odm-linker.md) | Ready for Dev (`DEV-P0-1`) | — | Fix `OTHER_LDFLAGS` (`$(inherited)`, `-lc++`), validate ODM via `-FIRDebugEnabled`, release agent ships iOS `1.2.0` |
+| [core-modularization-offline.md](./specs/core-modularization-offline.md) | Ready for Dev (`DEV-P0-2`, `DEV-P0-3`) | — | Modularize `lib/core/` & `lib/features/`, multi-sink `AnalyticsService`, move `parking_details` to tap, instant `assets/spots.geojson` cold start + atomic sync (`pubspec.yaml` `1.1.4+13` & `lib/blueprint.md` left for release agent) |
+| [indie-review-share-prompt.md](./specs/indie-review-share-prompt.md) | Ready for Dev (`DEV-P1-1`, `MKT-P1-1`) | — | Wave 2 (after `DEV-P0-2`): Remote Config `review_prompt_variant` 50/50 A/B + non-gated indie `in_app_review` & `share_plus` prompt on `AppLifecycleState.resumed` |
+| [street-metadata-street-view.md](./specs/street-metadata-street-view.md) | Ready for Dev (`DEV-P2-1`) | — | Wave 2 (after `DEV-P0-2`): Parse bundled `spots.geojson` street fields + 1-tap Street View / Apple Look Around |
 | [appsflyer-attribution.md](./specs/appsflyer-attribution.md) | Spec Ready (`P2.9`) | — | Sequenced after `DEV-P0-1..2` & `MKT-P0-3`: AppsFlyer v7 pure-SPM + first-party ATT, Firebase sole SKAN/Ads Primary owner, OneLink referral deep linking & Secondary-only Google Ads attribution |
