@@ -59,6 +59,37 @@ class AnalyticsService {
     });
   }
 
+  /// Logs once when the Wave 2 indie review & share prompt is displayed.
+  Future<void> logReviewPromptShown({
+    required String variant,
+    required int navCount,
+  }) {
+    return _dispatch('review_prompt_shown', <String, Object>{
+      'variant': variant,
+      'nav_count': navCount,
+    });
+  }
+
+  /// Logs once when a user taps an action on the review & share prompt.
+  Future<void> logReviewPromptAction({
+    required String action,
+    required String variant,
+    required int navCount,
+  }) {
+    return _dispatch('review_prompt_action', <String, Object>{
+      'action': action,
+      'variant': variant,
+      'nav_count': navCount,
+    });
+  }
+
+  /// Logs once when a user selects a parking spot map filter chip.
+  Future<void> logMapFilterChanged({required String filter}) {
+    return _dispatch('map_filter_changed', <String, Object>{
+      'filter': filter,
+    });
+  }
+
   Future<void> _dispatch(String name, Map<String, Object> parameters) async {
     final safeParameters = Map<String, Object>.unmodifiable(parameters);
     for (final sink in _sinks) {
