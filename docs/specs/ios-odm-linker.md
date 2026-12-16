@@ -3,7 +3,7 @@
 - **Slug:** `ios-odm-linker`
 - **Roadmap ID:** `DEV-P0-1`
 - **Owner / Strategist:** `product-strategist`
-- **Status:** `Ready for Dev`
+- **Status:** `In Progress (Linker Fix Merged on develop; Pending Xcode Mac Build & -FIRDebugEnabled Verification)`
 - **Target Module(s):** `ios/Runner.xcodeproj/project.pbxproj`, `ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme` *(local debug verification)*
 
 ---
