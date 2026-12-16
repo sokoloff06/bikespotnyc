@@ -25,12 +25,12 @@ Refreshed `2026-12-16` from live MCP queries across GA4 (`properties/507306449`)
   - `Bikes - iOS ACi`: `$166.41` cost, `17,877` impr, `317` clicks -> `0` sessions, `0` users attributed in GA4.
 - **Core Funnel Diagnosis:** iOS converts `64.8%` of `first_open` users to `parking_details` and `19.0%` to `navigation` (`84.2%` engaged sessions), whereas Android converts only `14.2%` to `parking_details`, `5.3%` to `navigation`, and loses `53.0%` (`149/281`) to `app_remove` driven by AdMob accidental banner clicks + the pre-`v1.1.4` Protobuf crash.
 
-### Configured GA4 Key Events (`13` Total) vs. `lib/` Code
-- **Emitted in `lib/parking_spot_details.dart`:**
-  - `navigation` (`borough`, `site_id`) -> matches `properties/507306449/keyEvents/13260137438` (`custom: true`).
-  - `parking_details` (`borough`, `site_id`) -> **BUG:** fires inside `ParkingSpotDetails.build()` (`line 105`), not a Key Event.
+### Configured GA4 Key Events (`6` Active Post-`MKT-P0-3`, `2026-12-16`) vs. `lib/` Code
+- **Emitted centrally via `AnalyticsService` / `FirebaseAnalyticsSink` (`lib/core/analytics/analytics_service.dart` on `develop`):**
+  - `navigation` (`borough`, `site_id`, `rack_type`) -> matches `properties/507306449/keyEvents/13260137438` (`custom: true`).
+  - `parking_details` (`borough`, `site_id`, `rack_type`) -> moved from `ParkingSpotDetails.build()` to tap inside `_navigateToDetails(ParkingSpot)` (`DEV-P0-2` on `develop`, awaiting store release); keep **off** GA4 Key Events until post-release audit confirms clean 1:1 tap counts.
 - **Non-deletable defaults (`5`):** `first_open` (`12236630648`), `in_app_purchase` (`12236630649`), `purchase` (`12236630650`), `app_store_subscription_convert` (`12236630646`), `app_store_subscription_renew` (`12236630647`).
-- **Deletable Key Events never emitted by code (`7` — candidates for cleanup):** `session_start` (`12290419702`), `add_to_wishlist` (`12290419697`), `add_to_cart` (`12290419698`), `begin_checkout` (`12290419699`), `view_item` (`12290419700`), `view_item_list` (`12290419701`), `view_search_results` (`12290419703`).
+- **Deleted in `MKT-P0-3` (`7` unused template Key Events removed `2026-12-16`):** `session_start` (`12290419702`), `add_to_wishlist` (`12290419697`), `add_to_cart` (`12290419698`), `begin_checkout` (`12290419699`), `view_item` (`12290419700`), `view_item_list` (`12290419701`), `view_search_results` (`12290419703`).
 
 ### iOS On-Device Measurement (ODM) Forensic Audit (`DEV-P0-1`)
 - **Present:** Commit `83ec4e1` (`v1.1.3+12`, `2026-10-16`) moved iOS to SPM with `firebase_analytics: ^13.0.0` -> `firebase-ios-sdk` `13.0.0` -> `GoogleAppMeasurement` `13.0.1` -> **`GoogleAdsOnDeviceConversion` `3.7.0`** (`ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved`). Firebase iOS app has `appStoreId: 6753570808` and `teamId: KX5V8R5D9N`. No sign-in exists, so de-identified event-based ODM applies (no PII call needed).
@@ -118,5 +118,5 @@ Refreshed `2026-12-16` from live MCP queries across GA4 (`properties/507306449`)
   - `MKT-P0-4` (SKAdNetwork check) dropped; user plans to migrate SKAN ownership to AppsFlyer in `P2.9`.
 
 ### GA4 (`properties/507306449`)
-- **MCP Auth (`401`) Resolved:** Restarted stale `analytics-mcp` daemon (running since `Dec 14 08:20` prior to `Dec 15` `mcp_config.json` `GOOGLE_APPLICATION_CREDENTIALS` update); `list_key_events` verified live (`13` events returned).
-- **Key Events Cleanup (`MKT-P0-3`):** `delete_key_event` returned `403 The caller does not have permission` on `properties/507306449/keyEvents/12290419702` (`session_start`) because `github-play-deploy@bikespot-nyc.iam.gserviceaccount.com` holds `Viewer` role; requires GA4 `Editor` role (or manual UI toggle) to remove the `7` unused template Key Events.
+- **MCP Auth (`401`) Resolved:** Restarted stale `analytics-mcp` daemon (running since `Dec 14 08:20` prior to `Dec 15` `mcp_config.json` `GOOGLE_APPLICATION_CREDENTIALS` update); `list_key_events` verified live.
+- **Key Events Cleanup (`MKT-P0-3` — `Done 2026-12-16`):** After `Editor` role grant on `properties/507306449`, deleted all `7` unused template Key Events (`12290419702` `session_start`, `12290419697` `add_to_wishlist`, `12290419698` `add_to_cart`, `12290419699` `begin_checkout`, `12290419700` `view_item`, `12290419701` `view_item_list`, `12290419703` `view_search_results`) via `AnalyticsAdminServiceClient.delete_key_event` and verified via `google-analytics` MCP `list_key_events` that `6` Key Events remain (`navigation` `13260137438` + `5` non-deletable defaults).
