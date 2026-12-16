@@ -81,9 +81,12 @@ The automated test suite covers `25` unit, widget, and accessibility tests acros
 
 - **Gitflow:** Feature and fix branches (`feature/*`, `fix/*`) target `develop`; production releases promote `develop` to `master`.
 - **Android CI/CD ([.github/workflows/android_build.yml](./.github/workflows/android_build.yml)):**
-  - Pull requests and pushes to `master` touching `android/**`, `lib/**`, `.github/**`, or `pubspec.yaml` run `flutter pub get`, `flutter analyze`, `flutter test`, and build a signed release `.aab`.
+  - Pull requests and pushes to `master` touching `android/**`, `lib/**`, `.github/workflows/android_build.yml`, or `pubspec.yaml` run `flutter pub get`, `flutter analyze`, `flutter test`, and build a signed release `.aab`.
   - Pushes to `master` automatically publish the signed `.aab` (`status: completed`) to Google Play's `internal` testing track via `r0adkll/upload-google-play@v1`.
-- **iOS:** Built via Swift Package Manager (`Runner.xcodeproj` / `Runner.xcworkspace`) and uploaded to App Store Connect (`6753570808`) / TestFlight. See [docs/specs/ios-odm-linker.md](./docs/specs/ios-odm-linker.md) for Xcode linker and On-Device Measurement guardrails.
+- **iOS CI/CD ([.github/workflows/ios_build.yml](./.github/workflows/ios_build.yml)):**
+  - Built via Swift Package Manager (`Runner.xcodeproj` / `Runner.xcworkspace`) with `ITSAppUsesNonExemptEncryption = false` in `ios/Runner/Info.plist` for zero-click TestFlight distribution.
+  - Pull requests and pushes to `master` touching `ios/**`, `lib/**`, `.github/workflows/ios_build.yml`, or `pubspec.yaml` (plus manual `workflow_dispatch`) run `flutter analyze`, `flutter test`, activate `flutterfire_cli`, and archive with `xcodebuild`.
+  - Pushes to `master` (and `workflow_dispatch`) export and upload directly to App Store Connect (`6753570808`) / TestFlight via Xcode Cloud Signing (`ios/Runner/ExportOptions.plist`), using GitHub Secrets `GOOGLE_SERVICE_INFO_PLIST_BASE64`, `APP_STORE_CONNECT_API_KEY_P8`, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, and `API_KEYS_JSON_BASE64`. See [docs/specs/ios-odm-linker.md](./docs/specs/ios-odm-linker.md) for Xcode linker and On-Device Measurement guardrails.
 
 ## Further Documentation
 
