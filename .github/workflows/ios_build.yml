@@ -26,7 +26,7 @@ concurrency:
 jobs:
   build_ios:
     name: Build and Upload iOS to TestFlight
-    runs-on: macos-15-intel
+    runs-on: macos-15
 
     steps:
       - name: Checkout code
@@ -118,6 +118,14 @@ jobs:
             printf '%s' "$APP_STORE_CONNECT_API_KEY_P8" | tr -d '\r\n[:space:]' | base64 --decode > "$ASC_KEY_PATH"
           fi
           chmod 600 "$ASC_KEY_PATH"
+
+          # Strip raw linker ad-hoc signatures (e.g. Google XCFrameworks' 'arm64-apple' unbound identifier)
+          # so Xcode Cloud Signing derives designated requirements from each framework's Info.plist CFBundleIdentifier.
+          for fw in build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app/Frameworks/*.framework; do
+            if [ -d "$fw" ]; then
+              codesign --remove-signature "$fw" || true
+            fi
+          done
 
           xcodebuild -exportArchive \
             -archivePath build/ios/archive/Runner.xcarchive \
