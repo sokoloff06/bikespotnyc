@@ -57,7 +57,8 @@ def _make_jwt(key_id: str, issuer_id: str, private_key: Any) -> str:
 def _format_asc_errors(data: dict[str, Any]) -> str:
     errors = data.get("errors")
     if not isinstance(errors, list):
-        return json.dumps(data, separators=(",", ":"))
+        raw = json.dumps(data, separators=(",", ":"))
+        return " ".join(raw.split())
     parts: list[str] = []
     for err in errors:
         if not isinstance(err, dict):
@@ -67,9 +68,11 @@ def _format_asc_errors(data: dict[str, Any]) -> str:
         title = err.get("title", "")
         detail = err.get("detail", "")
         source = err.get("source")
+        meta = err.get("meta")
         src_str = f" source={json.dumps(source, separators=(',', ':'))}" if source else ""
-        parts.append(f"[{code}] {title}: {detail}{src_str}".strip())
-    return " | ".join(parts)
+        meta_str = f" meta={json.dumps(meta, separators=(',', ':'))}" if meta else ""
+        parts.append(f"[{code}] {title}: {detail}{src_str}{meta_str}".strip())
+    return " ".join(" | ".join(parts).split())
 
 
 class AscClient:
@@ -219,7 +222,7 @@ def _ensure_localization(
     locale: str,
     whats_new: str,
     prev_loc_attrs: dict[str, Any],
-) -> None:
+) -> str:
     _, locs_resp = client.request(
         "GET", f"/appStoreVersions/{ver_id}/appStoreVersionLocalizations"
     )
@@ -272,7 +275,29 @@ def _ensure_localization(
                 }
             },
         )
-        print(f"::notice::Created {locale} localization ({created['data']['id']})")
+        loc_id = created["data"]["id"]
+        print(f"::notice::Created {locale} localization ({loc_id})")
+
+    _, sets_resp = client.request(
+        "GET",
+        f"/appStoreVersionLocalizations/{loc_id}/appScreenshotSets",
+        params={
+            "fields[appScreenshotSets]": "screenshotDisplayType,appScreenshots",
+            "include": "appScreenshots",
+            "limit": 50,
+        },
+        allow_statuses=(404,),
+    )
+    screenshot_counts: dict[str, int] = {}
+    for sset in sets_resp.get("data") or []:
+        display_type = (sset.get("attributes") or {}).get("screenshotDisplayType") or "UNKNOWN"
+        shots_rel = (
+            ((sset.get("relationships") or {}).get("appScreenshots") or {}).get("data")
+            or []
+        )
+        screenshot_counts[display_type] = len(shots_rel)
+    print(f"::notice::Screenshot sets for {locale} ({loc_id}): {json.dumps(screenshot_counts, separators=(',', ':'))}")
+    return loc_id
 
 
 def _resolve_and_attach_build(
@@ -363,7 +388,7 @@ def _ensure_review_detail(
 
     if existing and existing.get("id"):
         detail_id = existing["id"]
-        client.request(
+        _, patch_resp = client.request(
             "PATCH",
             f"/appStoreReviewDetails/{detail_id}",
             json_body={
@@ -374,7 +399,14 @@ def _ensure_review_detail(
                 }
             },
         )
-        print(f"::notice::Updated appStoreReviewDetail ({detail_id})")
+        final_attrs = (
+            (patch_resp.get("data") or {}).get("attributes")
+            or {**existing_attrs, **attrs}
+        )
+        present_fields = sorted(
+            k for k, v in final_attrs.items() if v is not None and v != ""
+        )
+        print(f"::notice::Updated appStoreReviewDetail ({detail_id}) present_fields={present_fields}")
         return
 
     if not all(attrs.get(k) for k in REQUIRED_REVIEW_CONTACT_FIELDS):
@@ -401,20 +433,148 @@ def _ensure_review_detail(
         allow_statuses=(409, 422),
     )
     if 200 <= post_status < 300:
-        print(f"::notice::Created appStoreReviewDetail ({post_resp['data']['id']})")
+        final_attrs = (post_resp.get("data") or {}).get("attributes") or attrs
+        present_fields = sorted(
+            k for k, v in final_attrs.items() if v is not None and v != ""
+        )
+        print(
+            f"::notice::Created appStoreReviewDetail ({post_resp['data']['id']}) present_fields={present_fields}"
+        )
     else:
         print(
             f"::notice::appStoreReviewDetails POST returned HTTP {post_status}: {_format_asc_errors(post_resp)}"
         )
 
 
+def _inspect_app_infos_and_age_rating(client: AscClient, app_id: str) -> None:
+    _, infos_resp = client.request(
+        "GET", f"/apps/{app_id}/appInfos", params={"limit": 10}
+    )
+    for info in infos_resp.get("data") or []:
+        info_id = info.get("id")
+        if not info_id:
+            continue
+        state = (info.get("attributes") or {}).get("appStoreState") or "UNKNOWN"
+        if state != "PREPARE_FOR_SUBMISSION":
+            continue
+
+        info_status, info_detail = client.request(
+            "GET",
+            f"/appInfos/{info_id}",
+            params={"include": "primaryCategory"},
+            allow_statuses=(404,),
+        )
+        primary_cat_id = None
+        if info_status == 200:
+            rels = (info_detail.get("data") or {}).get("relationships") or {}
+            primary_cat_id = (
+                ((rels.get("primaryCategory") or {}).get("data") or {}).get("id")
+            )
+
+        age_status, age_resp = client.request(
+            "GET",
+            f"/appInfos/{info_id}/ageRatingDeclaration",
+            allow_statuses=(404,),
+        )
+        null_age_rating_fields: list[str] = []
+        age_id = None
+        if age_status == 200 and isinstance(age_resp.get("data"), dict):
+            age_id = age_resp["data"].get("id")
+            age_attrs = age_resp["data"].get("attributes") or {}
+            null_age_rating_fields = sorted(
+                k for k, v in age_attrs.items() if v is None
+            )
+
+        print(
+            "::notice::"
+            f"appInfo={info_id} state={state} primaryCategory={primary_cat_id} "
+            f"ageRatingId={age_id} null_age_rating_fields={null_age_rating_fields}"
+        )
+
+
+def _get_active_submission_items(
+    client: AscClient, sub_id: str
+) -> list[tuple[str, str, str | None]]:
+    _, items_resp = client.request(
+        "GET",
+        f"/reviewSubmissions/{sub_id}/items",
+        params={
+            "fields[reviewSubmissionItems]": "state,appStoreVersion",
+            "include": "appStoreVersion",
+            "limit": 50,
+        },
+    )
+    items: list[tuple[str, str, str | None]] = []
+    for item in items_resp.get("data") or []:
+        item_id = item.get("id")
+        if not item_id:
+            continue
+        item_state = (item.get("attributes") or {}).get("state") or "UNKNOWN"
+        if item_state == "REMOVED":
+            continue
+        rel_ver_id = (
+            ((item.get("relationships") or {}).get("appStoreVersion") or {}).get("data")
+            or {}
+        ).get("id")
+        items.append((item_id, item_state, rel_ver_id))
+    return items
+
+
+def _create_review_submission(
+    client: AscClient, app_id: str, *, allow_statuses: tuple[int, ...] = ()
+) -> tuple[int, dict[str, Any]]:
+    return client.request(
+        "POST",
+        "/reviewSubmissions",
+        json_body={
+            "data": {
+                "type": "reviewSubmissions",
+                "attributes": {"platform": "IOS"},
+                "relationships": {
+                    "app": {"data": {"type": "apps", "id": app_id}}
+                },
+            }
+        },
+        allow_statuses=allow_statuses,
+    )
+
+
+def _add_submission_item(
+    client: AscClient, sub_id: str, ver_id: str
+) -> tuple[int, dict[str, Any]]:
+    return client.request(
+        "POST",
+        "/reviewSubmissionItems",
+        json_body={
+            "data": {
+                "type": "reviewSubmissionItems",
+                "relationships": {
+                    "reviewSubmission": {
+                        "data": {"type": "reviewSubmissions", "id": sub_id}
+                    },
+                    "appStoreVersion": {
+                        "data": {"type": "appStoreVersions", "id": ver_id}
+                    },
+                },
+            }
+        },
+        allow_statuses=(409, 422),
+    )
+
+
 def _submit_for_review(client: AscClient, app_id: str, ver_id: str) -> None:
     _, subs_resp = client.request(
         "GET",
         f"/apps/{app_id}/reviewSubmissions",
-        params={"filter[platform]": "IOS", "limit": 20},
+        params={"filter[platform]": "IOS", "limit": 50},
     )
     submissions = subs_resp.get("data") or []
+    open_subs = [
+        (s.get("id"), (s.get("attributes") or {}).get("state"))
+        for s in submissions
+        if (s.get("attributes") or {}).get("state") not in {"COMPLETE", "CANCELED"}
+    ]
+    print(f"::notice::Open reviewSubmissions: {open_subs}")
 
     active = next(
         (
@@ -454,64 +614,105 @@ def _submit_for_review(client: AscClient, app_id: str, ver_id: str) -> None:
         ),
         None,
     )
+    attached = False
     if ready:
         sub_id = ready["id"]
         print(f"::notice::Reusing READY_FOR_REVIEW submission {sub_id}")
-        _, items_resp = client.request(
-            "GET",
-            f"/reviewSubmissions/{sub_id}/items",
-            params={"include": "appStoreVersion", "limit": 50},
-        )
-        for item in items_resp.get("data") or []:
-            rel_ver = (
-                ((item.get("relationships") or {}).get("appStoreVersion") or {}).get("data")
-                or {}
-            ).get("id")
-            if rel_ver != ver_id:
+        active_items = _get_active_submission_items(client, sub_id)
+        print(f"::notice::Active items in {sub_id}: {active_items}")
+        for item_id, _, rel_ver_id in active_items:
+            if rel_ver_id is not None and rel_ver_id != ver_id:
                 client.request(
                     "DELETE",
-                    f"/reviewSubmissionItems/{item['id']}",
+                    f"/reviewSubmissionItems/{item_id}",
                     allow_statuses=(404, 409),
                 )
+                print(
+                    f"::notice::Removed stale item {item_id} (version={rel_ver_id}) from {sub_id}"
+                )
+            elif rel_ver_id == ver_id:
+                attached = True
     else:
-        _, created = client.request(
-            "POST",
-            "/reviewSubmissions",
-            json_body={
-                "data": {
-                    "type": "reviewSubmissions",
-                    "attributes": {"platform": "IOS"},
-                    "relationships": {
-                        "app": {"data": {"type": "apps", "id": app_id}}
-                    },
-                }
-            },
-        )
+        _, created = _create_review_submission(client, app_id)
         sub_id = created["data"]["id"]
         print(f"::notice::Created reviewSubmission {sub_id}")
 
-    item_status, _ = client.request(
-        "POST",
-        "/reviewSubmissionItems",
-        json_body={
-            "data": {
-                "type": "reviewSubmissionItems",
-                "relationships": {
-                    "reviewSubmission": {
-                        "data": {"type": "reviewSubmissions", "id": sub_id}
-                    },
-                    "appStoreVersion": {
-                        "data": {"type": "appStoreVersions", "id": ver_id}
-                    },
+    if not attached:
+        item_status, item_resp = _add_submission_item(client, sub_id, ver_id)
+        if 200 <= item_status < 300:
+            print(f"::notice::Added appStoreVersion {ver_id} to reviewSubmission {sub_id}")
+            attached = True
+        else:
+            print(
+                f"::notice::POST /reviewSubmissionItems HTTP {item_status}: {_format_asc_errors(item_resp)}"
+            )
+            rechecked = _get_active_submission_items(client, sub_id)
+            if any(rel_ver_id == ver_id for _, _, rel_ver_id in rechecked):
+                attached = True
+
+        if not attached:
+            client.request(
+                "PATCH",
+                f"/reviewSubmissions/{sub_id}",
+                json_body={
+                    "data": {
+                        "type": "reviewSubmissions",
+                        "id": sub_id,
+                        "attributes": {"canceled": True},
+                    }
                 },
-            }
-        },
-        allow_statuses=(409,),
-    )
-    if item_status == 409:
-        print(f"::notice::appStoreVersion {ver_id} already attached to submission {sub_id}")
-    else:
-        print(f"::notice::Added appStoreVersion {ver_id} to reviewSubmission {sub_id}")
+                allow_statuses=(409, 422),
+            )
+            print(f"::notice::Canceled empty/blocked submission {sub_id} before retry")
+            new_status, new_sub = _create_review_submission(
+                client, app_id, allow_statuses=(409, 422)
+            )
+            if 200 <= new_status < 300 and isinstance(new_sub.get("data"), dict):
+                sub_id = new_sub["data"]["id"]
+                print(f"::notice::Created fresh reviewSubmission {sub_id}")
+                retry_status, retry_resp = _add_submission_item(client, sub_id, ver_id)
+                if 200 <= retry_status < 300:
+                    print(
+                        f"::notice::Added appStoreVersion {ver_id} to fresh reviewSubmission {sub_id}"
+                    )
+                    attached = True
+                else:
+                    item_resp = retry_resp
+                    print(
+                        f"::notice::Retry POST /reviewSubmissionItems HTTP {retry_status}: {_format_asc_errors(retry_resp)}"
+                    )
+            else:
+                print(
+                    f"::notice::Fresh POST /reviewSubmissions HTTP {new_status}: {_format_asc_errors(new_sub)}"
+                )
+
+        if not attached:
+            leg_status, leg_resp = client.request(
+                "POST",
+                "/appStoreVersionSubmissions",
+                json_body={
+                    "data": {
+                        "type": "appStoreVersionSubmissions",
+                        "relationships": {
+                            "appStoreVersion": {
+                                "data": {"type": "appStoreVersions", "id": ver_id}
+                            }
+                        },
+                    }
+                },
+                allow_statuses=(400, 403, 404, 409, 410, 422),
+            )
+            if 200 <= leg_status < 300:
+                print(
+                    f"::notice::Submitted via legacy appStoreVersionSubmissions for version {ver_id}"
+                )
+                return
+            print(
+                "::error::Failed to attach version "
+                f"{ver_id} to reviewSubmission: reviewSubmissionItems={_format_asc_errors(item_resp)} "
+                f"| legacy={leg_status}:{_format_asc_errors(leg_resp)}"
+            )
+            sys.exit(1)
 
     _, submitted_resp = client.request(
         "PATCH",
@@ -598,6 +799,7 @@ def main() -> int:
         bool(build_override),
     )
     _ensure_review_detail(client, ver_id, review_notes, prev_detail_attrs)
+    _inspect_app_infos_and_age_rating(client, app_id)
     _submit_for_review(client, app_id, ver_id)
     return 0
 
