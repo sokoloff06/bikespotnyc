@@ -3,7 +3,7 @@
 - **Slug:** `ios-odm-linker`
 - **Roadmap ID:** `DEV-P0-1`
 - **Owner / Strategist:** `product-strategist`
-- **Status:** `Done on develop (Verified on Xcode 26.3 + iOS 26.3.1 Universal Simulator; Ready for Release Agent iOS 1.2.0 Archive & Upload)`
+- **Status:** `Shipped in 1.2.0+14 (Verified on Xcode 26.3 + iOS 26.3.1 Universal Simulator; Merged on master, ready for Xcode archive / TestFlight upload)`
 - **Target Module(s):** `ios/Runner.xcodeproj/project.pbxproj`, `ios/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme` *(local debug verification)*
 
 ---
