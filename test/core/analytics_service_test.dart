@@ -143,6 +143,138 @@ void main() {
       expect(healthySink.events, hasLength(1));
       expect(healthySink.events.single.name, 'navigation');
     });
+
+    test(
+      'dispatches review_prompt_shown, review_prompt_action, and map_filter_changed to all sinks',
+      () async {
+        final sinkA = _RecordingAnalyticsSink();
+        final sinkB = _RecordingAnalyticsSink();
+        final service = AnalyticsService(sinks: <AnalyticsSink>[sinkA, sinkB]);
+
+        await service.logReviewPromptShown(variant: 'indie_v1', navCount: 3);
+        await service.logReviewPromptAction(
+          action: 'rate_app',
+          variant: 'indie_v1',
+          navCount: 3,
+        );
+        await service.logMapFilterChanged(filter: 'u_rack');
+
+        for (final sink in <_RecordingAnalyticsSink>[sinkA, sinkB]) {
+          expect(sink.events, hasLength(3));
+          expect(sink.events[0].name, 'review_prompt_shown');
+          expect(sink.events[0].parameters, <String, Object>{
+            'variant': 'indie_v1',
+            'nav_count': 3,
+          });
+          expect(sink.events[1].name, 'review_prompt_action');
+          expect(sink.events[1].parameters, <String, Object>{
+            'action': 'rate_app',
+            'variant': 'indie_v1',
+            'nav_count': 3,
+          });
+          expect(sink.events[2].name, 'map_filter_changed');
+          expect(sink.events[2].parameters, <String, Object>{
+            'filter': 'u_rack',
+          });
+        }
+      },
+    );
+
+    test(
+      'isolates sync and async sink errors for Wave 2 events so healthy sinks still run',
+      () async {
+        final capturedErrors = <Object>[];
+        final healthySink = _RecordingAnalyticsSink();
+        final service = AnalyticsService(
+          sinks: <AnalyticsSink>[
+            _ThrowingAnalyticsSink(error: StateError('sync failure')),
+            _ThrowingAnalyticsSink(
+              error: Exception('async failure'),
+              throwAsync: true,
+            ),
+            healthySink,
+          ],
+          onError: (error, _) => capturedErrors.add(error),
+        );
+
+        await service.logReviewPromptShown(variant: 'indie_v1', navCount: 2);
+        await service.logReviewPromptAction(
+          action: 'share_app',
+          variant: 'indie_v1',
+          navCount: 2,
+        );
+        await service.logMapFilterChanged(filter: 'covered');
+
+        expect(capturedErrors, hasLength(6));
+        expect(capturedErrors[0], isA<StateError>());
+        expect(capturedErrors[1], isA<Exception>());
+        expect(capturedErrors[2], isA<StateError>());
+        expect(capturedErrors[3], isA<Exception>());
+        expect(capturedErrors[4], isA<StateError>());
+        expect(capturedErrors[5], isA<Exception>());
+
+        expect(healthySink.events, hasLength(3));
+        expect(healthySink.events[0].name, 'review_prompt_shown');
+        expect(healthySink.events[0].parameters, <String, Object>{
+          'variant': 'indie_v1',
+          'nav_count': 2,
+        });
+        expect(healthySink.events[1].name, 'review_prompt_action');
+        expect(healthySink.events[1].parameters, <String, Object>{
+          'action': 'share_app',
+          'variant': 'indie_v1',
+          'nav_count': 2,
+        });
+        expect(healthySink.events[2].name, 'map_filter_changed');
+        expect(healthySink.events[2].parameters, <String, Object>{
+          'filter': 'covered',
+        });
+      },
+    );
+
+    test(
+      'never throws on Wave 2 events when sink fails without onError callback',
+      () async {
+        final healthySink = _RecordingAnalyticsSink();
+        final service = AnalyticsService(
+          sinks: <AnalyticsSink>[
+            _ThrowingAnalyticsSink(error: StateError('unhandled')),
+            _ThrowingAnalyticsSink(
+              error: Exception('unhandled async'),
+              throwAsync: true,
+            ),
+            healthySink,
+          ],
+        );
+
+        await expectLater(
+          service.logReviewPromptShown(variant: 'indie_v1', navCount: 1),
+          completes,
+        );
+        await expectLater(
+          service.logReviewPromptAction(
+            action: 'dismiss',
+            variant: 'indie_v1',
+            navCount: 1,
+          ),
+          completes,
+        );
+        await expectLater(
+          service.logMapFilterChanged(filter: 'all'),
+          completes,
+        );
+
+        expect(healthySink.events, hasLength(3));
+        expect(
+          healthySink.events.map((e) => e.name).toList(),
+          <String>[
+            'review_prompt_shown',
+            'review_prompt_action',
+            'map_filter_changed',
+          ],
+        );
+      },
+    );
   });
 
   group('ParkingSpotDetails analytics lifecycle', () {
