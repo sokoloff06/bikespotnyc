@@ -19,14 +19,30 @@ on:
       - 'pubspec.yaml'
   workflow_dispatch:
 
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build_ios:
     name: Build and Upload iOS to TestFlight
-    runs-on: macos-latest
+    runs-on: macos-15
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Select Xcode 26.3
+        run: |
+          if [ -d "/Applications/Xcode_26.3.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+          else
+            LATEST_XCODE_26=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+            if [ -n "$LATEST_XCODE_26" ]; then
+              sudo xcode-select -s "$LATEST_XCODE_26/Contents/Developer"
+            fi
+          fi
+          xcodebuild -version
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
