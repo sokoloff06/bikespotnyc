@@ -24,7 +24,8 @@
 - **Happy Path:**
   - Zero user-facing UI changes in `DEV-P0-1`. On iOS app install/open following a Google Ads iOS ACi tap, `GoogleAppMeasurement` successfully resolves linked `GoogleAdsOnDeviceConversion` (`3.7.0`) symbols and performs de-identified on-device conversion matching for `first_open` (`7375421225`) and `navigation` (`7446051533`).
 - **Platform Behavior:**
-  - **iOS (`Cupertino`):** Native Xcode linker configuration updated across `Debug`, `Release`, and `Profile` for the `Runner` target (`com.visokolov.bikespotnyc`). Firebase (`GoogleAppMeasurement`) remains the **sole iOS `SKAdNetwork` owner** (`GOOGLE_ANALYTICS_REGISTRATION_WITH_AD_NETWORK_ENABLED` stays enabled/default so `MKT-P0-4` GA4 SKAdNetwork schema `1 = first_open`, `2 = navigation` remains intact ahead of `P2.9` AppsFlyer).
+  - **iOS (`Cupertino`):** Native Xcode linker configuration updated across `Debug`, `Release`, and `Profile` for the `Runner` target (`com.visokolov.bikespotnyc`). Firebase (`GoogleAppMeasurement`) remains the **sole iOS `SKAdNetwork` owner** until `P2.9` migrates SKAdNetwork atomically to AppsFlyer (`MKT-P0-4` GA4 SKAN schema verification dropped per `2026-12-16` user decision).
+  - **`AdSupport.framework` & `FIREBASE_ANALYTICS_WITHOUT_ADID` Guardrail:** Keep `AdSupport.framework` **unlinked** in `1.2.0` (`[I-ACS044002] The AdSupport Framework is not currently linked` is expected and harmless to de-identified `GoogleAdsOnDeviceConversion`; linking `AdSupport` without an `ATTrackingManager` prompt risks App Store Guideline `5.1.2` rejection). **Never** set `FIREBASE_ANALYTICS_WITHOUT_ADID=true` (that build flag switches `FirebaseAnalytics` to `GoogleAppMeasurementCoreTarget` and strips `GoogleAdsOnDeviceConversion`).
   - **Android (`Material`):** Unaffected by this change.
 - **Edge Cases & Offline Behavior:**
   - ODM and Firebase Analytics continue queuing/attributing events normally offline with zero blocking on `runApp()` or `ParkingMapScreen`.
@@ -80,6 +81,11 @@ No Dart `logEvent` calls are added or modified. This fix repairs iOS native ODM 
   otool -L build/ios/iphonesimulator/Runner.app/Runner.debug.dylib | grep "libc++"
   # Verified: /usr/lib/libc++.1.dylib (compatibility version 1.0.0, current version 2000.67.0)
   ```
-- [x] Simulator launch on `iPhone 17` (`iOS 26.3`) with `-FIRDebugEnabled -FIRAnalyticsDebugEnabled -FIRAnalyticsVerboseLoggingEnabled` confirms `[FirebaseAnalytics][I-ACS023007] Analytics v.13.3.0 started`, `[I-ACS023012] Analytics collection enabled`, and **absence** of `[I-ACS023279] GoogleAdsOnDeviceConversion framework is not linked`.
-- [x] `flutter analyze` and `flutter test` (`25/25`) passed on `develop` prior to this docs-only status update; `flutter_a11y_agent` review notes N/A (no UI changes).
-- [ ] Post-Wave-1 release handoff: Release agent bumps `pubspec.yaml` to `1.2.0` (`+N`), archives (`Release`) & uploads via Xcode `26.3` to App Store Connect (`6753570808`), keeping Firebase as sole iOS `SKAdNetwork` owner until planned `P2.9` AppsFlyer SKAN migration (`MKT-P0-4` dropped per `2026-12-16` user decision).
+- [x] End-to-end clean ad-hoc signed Simulator launch on `iPhone 17` (`iOS 26.3`, `xcrun simctl uninstall` clean container) with **no `--no-codesign`** (avoiding `-34018` Keychain entitlement errors), launched with `-FIRDebugEnabled` and streamed via `xcrun simctl spawn <UDID> log stream --level debug`, confirms the complete ODM PSM handshake:
+  - `[FirebaseAnalytics][I-ACS023009] Debug logging enabled`
+  - `[FirebaseAnalytics][I-ACS023278] Conversion service GoogleAdsOnDeviceConversion framework is linked: 3.8.0` and `[I-ACS023277] Conversion service enabled` (zero `[I-ACS023279]` unlinked-framework errors)
+  - `<OnDeviceConversion>[I-ODC005005] Fetching config` (`muf.app-ads-services.com/muf/psm/config`, `muf/psm/groupids`, `odm.app-ads-services.com/odm/psm` HTTP `200`) -> `<OnDeviceConversion>[I-ODC007002] Validating matches` (`odm.app-ads-services.com/odm/validate` HTTP `200`)
+  - `[FirebaseAnalytics][I-ACS023087] User property set. Name, value: _psmvalue_gads, ARboJLG3...vVLQ (len=318)`
+  - `[FirebaseAnalytics][I-ACS023051] Logging event: origin, name, params: auto, _fx, { _fxs = psm_gads; ... }` -> `[I-ACS023044]` HTTP `204` upload to `https://app-analytics-services.com/a` (`[I-ACS044002]` AdSupport unlinked expected with zero IDFA prompt).
+- [x] `flutter analyze` and `flutter test` (`25/25`) passed on `develop`.
+- [ ] Post-Wave-1 release handoff: Release agent bumps `pubspec.yaml` to `1.2.0` (`+N`), archives (`Release`) & uploads via Xcode `26.3` to App Store Connect (`6753570808`), keeping Firebase `First open` ODM active (SKAN planned for atomic migration to AppsFlyer in `P2.9`; `MKT-P0-4` dropped per `2026-12-16` user decision).
