@@ -1,0 +1,90 @@
+# BikeSpotNYC Baseline Snapshot (`2025-10-02` – `2026-12-16`)
+
+Refreshed `2026-12-16` from live MCP queries across GA4 (`properties/507306449`), Google Ads (`9831047929` under MCC `1419337943`), Google Play Console (`com.visokolov.bikespotnyc`), App Store Connect (`6753570808`), Firebase (`bikespot-nyc`), and `assets/spots.geojson`.
+
+---
+
+## 1. GA4 Product Funnel & Retention (`accounts/370181221` / `properties/507306449`)
+
+### Platform Summary
+| Metric | iOS All-Time (`2025-10-02`–`2026-12-14`) | Android All-Time (`2025-10-02`–`2026-12-14`) | iOS Last 30d (`2026-11-16`–`2026-12-15`) | Android Last 30d (`2026-11-16`–`2026-12-15`) |
+| :--- | ---: | ---: | ---: | ---: |
+| **Active Users** | 311 | 282 | 19 | 18 |
+| **New Users / `first_open`** | 310 (`309` users) | 281 (`281` users) | 8 (`8` `first_open`) | 16 (`16` `first_open`) |
+| **Sessions** | 1,101 | 580 | 80 | 37 |
+| **Engaged Sessions (% Rate)** | 927 (`84.2%`) | 375 (`64.7%`) | 71 (`88.8%`) | 14 (`37.8%`) |
+| **Engagement Duration** | 80,948s | 32,853s | 3,420s | 1,051s |
+| **`parking_details` Events (Users)** | 2,045 (`201` = `64.8%` new) | 253 (`40` = `14.2%` new) | 142 (`13`) | 13 (`5`) |
+| **`navigation` Events (Users)** | 131 (`59` = `19.0%` new) | 33 (`15` = `5.3%` new) | 3 (`2`) | 1 (`1`) |
+| **`app_remove` Events (Users)** | — | 151 (`149` = `53.0%` new) | — | 6 (`6`) |
+| **`app_exception` Events (Users)** | 35 (`11`) | 472 (`56`) | — | 15 (`4`) |
+
+- **Stickiness (`2026-11-16` – `2026-12-15`):** `DAU/MAU = 1.68%`, `WAU/MAU = 8.37%`.
+- **GA4 Google Ads Attribution (`2025-10-02` – `2026-12-14`):**
+  - `Bikes - Android ACi`: `$305.51` cost, `8,086` impr, `477` clicks -> `159` sessions, `81` users attributed in GA4.
+  - `Bikes - iOS ACi`: `$166.41` cost, `17,877` impr, `317` clicks -> `0` sessions, `0` users attributed in GA4.
+- **Core Funnel Diagnosis:** iOS converts `64.8%` of `first_open` users to `parking_details` and `19.0%` to `navigation` (`84.2%` engaged sessions), whereas Android converts only `14.2%` to `parking_details`, `5.3%` to `navigation`, and loses `53.0%` (`149/281`) to `app_remove` driven by AdMob accidental banner clicks + the pre-`v1.1.4` Protobuf crash.
+
+### Configured GA4 Key Events (`13` Total) vs. `lib/` Code
+- **Emitted in `lib/parking_spot_details.dart`:**
+  - `navigation` (`borough`, `site_id`) -> matches `properties/507306449/keyEvents/13260137438` (`custom: true`).
+  - `parking_details` (`borough`, `site_id`) -> **BUG:** fires inside `ParkingSpotDetails.build()` (`line 105`), not a Key Event.
+- **Non-deletable defaults (`5`):** `first_open` (`12236630648`), `in_app_purchase` (`12236630649`), `purchase` (`12236630650`), `app_store_subscription_convert` (`12236630646`), `app_store_subscription_renew` (`12236630647`).
+- **Deletable Key Events never emitted by code (`7` — candidates for cleanup):** `session_start` (`12290419702`), `add_to_wishlist` (`12290419697`), `add_to_cart` (`12290419698`), `begin_checkout` (`12290419699`), `view_item` (`12290419700`), `view_item_list` (`12290419701`), `view_search_results` (`12290419703`).
+
+### iOS On-Device Measurement (ODM) Forensic Audit (`DEV-P0-1`)
+- **Present:** Commit `83ec4e1` (`v1.1.3+12`, `2026-10-16`) moved iOS to SPM with `firebase_analytics: ^13.0.0` -> `firebase-ios-sdk` `13.0.0` -> `GoogleAppMeasurement` `13.0.1` -> **`GoogleAdsOnDeviceConversion` `3.7.0`** (`ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved`). Firebase iOS app has `appStoreId: 6753570808` and `teamId: KX5V8R5D9N`. No sign-in exists, so de-identified event-based ODM applies (no PII call needed).
+- **Gaps to fix:**
+  1. `ios/Runner.xcodeproj/project.pbxproj` (`Profile` L416, `Debug` L600, `Release` L627) hardcodes `OTHER_LDFLAGS = "-ObjC";` without `"$(inherited)"` and `"-lc++"`, risking `[I-ACS023279] GoogleAdsOnDeviceConversion framework is not linked`.
+  2. Verify `bikespotnyc (ios)` SKAdNetwork schema in GA4 Admin (`MKT-P0-4`) and publish a newer iOS release (`1.1.3` is still live on App Store Connect).
+
+---
+
+## 2. Google Ads (`customer_id: 9831047929` under MCC `1419337943`, `2025-10-01` – `2026-12-16`)
+
+### Campaigns & Performance Windows
+| Campaign ID & Name | Status / Cap | Bidding / Geo / Lang | Window | Impr | Clicks | CTR | Avg CPC | Cost | Primary Conv | All Conv | Tracked CPA |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`23082239735`** `Bikes - Android ACi` | `ENABLED` / \$50/d | `MAXIMIZE_CONVERSIONS` (no tCPI) / `PRESENCE` NYC `1023191` / `en` `1000` | All-Time | 8,185 | 481 | 5.88% | \$0.64 | \$307.35 | 104.0 *(inflated)* | 193.0 | \$2.96 *(real `First open`: \$8.78)* |
+| `23082239735` *(90d)* | — | — | `2026-09-17`–`2026-12-16` | 1,915 | 110 | 5.74% | \$0.77 | \$84.50 | 8.0 | 21.0 | \$10.56 |
+| `23082239735` *(30d)* | — | — | `2026-11-16`–`2026-12-16` | 942 | 36 | 3.82% | \$0.72 | \$25.83 | 2.0 | 4.0 | \$12.91 |
+| **`23244581198`** `Bikes - iOS ACi` | `ENABLED` / \$100/d | `MAXIMIZE_CONVERSIONS` (no tCPI) / `PRESENCE` NYC `1023191` / `en` `1000` | All-Time | 17,878 | 317 | 1.77% | \$0.52 | \$166.42 | 6.0 | 6.0 | \$27.74 |
+| `23244581198` *(90d / 30d)* | — | — | 90d / 30d | 4,700 / 1,868 | 60 / 18 | 1.28% / 0.96% | \$0.43 / \$0.56 | \$25.80 / \$10.04 | 0.0 / 0.0 | 0.0 / 0.0 | — |
+| `23847787387` `Bikes - Android ACi #2` | `PAUSED` / \$15/d | `PRESENCE_OR_INTEREST` *(fix to `PRESENCE` + delete `"aaa"` before unpausing)* | All-Time | 0 | 0 | — | — | \$0.00 | 0.0 | 0.0 | — |
+| `23124696869` / `23824959086` | `REMOVED` | Legacy ACi drafts | All-Time | 0 | 0 | — | — | \$0.00 | 0.0 | 0.0 | — |
+
+### Conversion Breakdown & Ownership Bugs (`2025-10-01` – `2026-12-16`)
+- **Android ACi tracked (`104.0` Primary / `193.0` All):** `Google Play App Download (BikeSpot NYC)` contributed `69.0` Primary / `129.0` All alongside `Android First open` `35.0` Primary / `64.0` All.
+- **iOS ACi tracked (`6.0` Primary):** `iOS First open` (`6.0` total: `2.0` in Dec '25, `1.0` Mar '26, `1.0` Apr '26, `2.0` May '26; `0.0` Jun–Dec '26 across \$76.35 spend).
+- **Exact Action IDs & Owners to Fix (`P0.1` / `P0.2`):**
+  - `7328798332` (`Install`, `GOOGLE_PLAY_DOWNLOAD`, owner `customers/9831047929`): `ENABLED`, `primary=True`, `DOWNLOAD` -> **Change to `primary_for_goal=False`** (so `7341254314` `Android First open` on `1419337943` is sole Primary).
+  - `7375421216` (`iOS session_start`, `FIREBASE_IOS_CUSTOM`, owner `customers/9831047929`): `ENABLED`, `primary=True`, **`PURCHASE`** -> **Change to `primary_for_goal=False`, `category=PAGE_VIEW`**.
+  - `7446051533` (`iOS navigation`, `FIREBASE_IOS_CUSTOM`, owner `customers/1419337943`): `ENABLED`, `primary=True`, **`PURCHASE`** -> **Change to `primary_for_goal=False`, `category=ENGAGEMENT`**.
+  - `7375421225` (`iOS First open`, owner `customers/1419337943`): `ENABLED`, `primary=True`, `DOWNLOAD` -> **Keep**.
+  - `7446237288` (`Android navigation`, owner `customers/1419337943`): `HIDDEN`, `primary=True`, `PAGE_VIEW` -> **Optional: enable as Secondary (`primary=False`, `ENGAGEMENT`)**.
+
+### Network Split (`2025-10-01` – `2026-12-16`)
+- **Bikes - Android ACi:** `CONTENT` **\$302.38 (`98.4%`, `7,619` impr, `471` clicks, `101.0` conv)** | `YOUTUBE` **\$4.79 (`1.56%`, `360` impr, `8` clicks, `3.0` conv)** | `SEARCH` **\$0.19 (`0.06%`, `206` impr, `2` clicks, `0.0` conv)**.
+- **Bikes - iOS ACi:** `CONTENT` **\$113.46 (`68.2%`, `10,945` impr, `283` clicks, `3.0` conv)** | `YOUTUBE` **\$52.47 (`31.5%`, `6,906` impr, `33` clicks, `2.0` conv)** | `SEARCH` **\$0.50 (`0.30%`, `27` impr, `1` click, `1.0` conv)**.
+
+### Creative Asset Highlights & Problems
+- **Car-driver bait headline (`P0.5`):** `"Find Free Parking Near You"` (`Bikes - Android ACi`, `BEST` label, `1,729` impr, `86` clicks, **\$53.82**, `22.0` conv) lacks `"Bike"`, inviting NYC drivers and driving Play uninstalls.
+- **Developer-placeholder copy (`P0.5`):** `"My App Allows Users to Find Free Bike Parking Spots in NYC on the Map"` (`BEST`, `1,384` impr, `91` clicks, **\$57.61**) and `"aaa"` (`358208972276`, enabled on removed/paused `ACi #2`).
+- **Best Android copy:** `"Find Free Bike Parking Spots in NYC on the Map"` (`BEST`, `1,427` impr, `118` clk, \$74.05, `32.0` conv) and `"Find Bike Parking Fast"` (`GOOD`, `1,189` impr, `98` clk, \$57.49, `29.0` conv).
+- **YouTube assets:** `BikeSpot 12s video` (`lwrpo6OTy18`: Android \$15.40 / `8.0` conv, iOS \$52.77 / `2.0` conv), whereas newer `bikespot ads 15s landscape 16x9` (`gyu01lUqfII`) had `8` impr and `30s` (`n_X4taoQ26A`) had `0` impr — **missing `9:16` vertical Shorts creative**.
+
+---
+
+## 3. App Stores, Vitals & GeoJSON Inventory (`com.visokolov.bikespotnyc`)
+
+- **Google Play Console:**
+  - **Tracks:** `production` & `internal` both `completed` on **`1.1.4` (`versionCode 13`)**.
+  - **Listing (`en-US`):** Title `BikeSpot NYC`; short description `Bike parking spots map for NYC`; `0` customer reviews.
+  - **GCS (`pubsite_prod_9104772255134976555`):** Apr–Dec 2026 Store listing CVR `27.4%` (`65/237`), Mar–Dec `91` user installs vs `87` uninstalls, `56` active devices (`2026-12-10`).
+  - **Error Issues (`2026-11-15`–`2026-12-13`):** Issue `8203ec8bad9acbe75ab617fe5af2ef78` (`java.lang.NoSuchFieldException` at `com.google.protobuf.MessageSchema.reflectField`, Firebase Perf on `versionCode 12` `1.1.3`) recorded `6` reports / `3` users in the 30d window (`18` / `9` all-time through `2026-12-12`), fixed in `1.1.4+13` via ProGuard keep rules. `list_anomalies` = empty.
+- **App Store Connect (`6753570808`):**
+  - **Live Version:** **`1.1.3`** (`READY_FOR_SALE`, created `2026-10-16`; `9` builds total; CI only builds Android).
+  - **Listing (`en-US`):** Subtitle `Find bike parking in NYC`; keywords `bike, bicycle, parking, nyc, new york, new york city, racks, rack, parking spot`; `0` written reviews; `analyticsReportRequests` empty (`[]`).
+- **NYC DOT GeoJSON (`assets/spots.geojson`):**
+  - **`36,812` total spots** (`837` Bike Corrals + `35,975` street racks including `13,895` Large Hoop, `13,613` Small Hoop, `6,842` U Rack, `1,196` Wave Rack, plus minor variants).
+  - Unused fields already in GeoJSON (`lib/parking_spot.dart` ignores them): `ifoaddress`, `onstreet`, `fromstreet`, `tostreet`, `side_of_st`, `ntaname`, `boroname`, `program`, `date_inst`.
