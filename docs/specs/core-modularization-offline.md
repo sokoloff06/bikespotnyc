@@ -61,9 +61,9 @@
   - `lib/features/map/widgets/adaptive_fab.dart` (relocated + `>=44x44` pt iOS / `>=48x48` dp Android + `Semantics`)
   - `lib/features/spot_details/parking_spot_details.dart` (relocated + zero `build()` analytics + receives `AnalyticsService`)
   - `lib/features/spot_details/widgets/adaptive_details_body.dart` (relocated + `SingleChildScrollView` + `Semantics`)
-  - `test/core/analytics/analytics_service_test.dart`
-  - `test/core/data/spots_repository_test.dart`
-  - `test/features/spot_details/parking_spot_details_test.dart`
+  - `test/core/analytics_service_test.dart` (`7` tests)
+  - `test/core/spots_repository_test.dart` (`9` tests)
+  - `test/features/spot_details/parking_spot_details_a11y_test.dart` (`9` tests)
 - **Modify:**
   - `lib/main.dart` (wire `SpotsRepository` and `AnalyticsService([FirebaseAnalyticsSink()])` via `provider` and mount `features/map/parking_map_screen.dart`)
   - Remove superseded flat files once all imports point to `lib/core/**` and `lib/features/**`: `lib/api_service.dart`, `lib/parking_map_screen.dart`, `lib/parking_spot.dart`, `lib/rack_type.dart`, `lib/parking_spot_details.dart`, `lib/adaptive_details_body.dart`, `lib/adaptive_fab.dart` *(ensure zero stray imports remain)*.
@@ -85,13 +85,12 @@
 ---
 
 ## 5. Verification Plan
-- [ ] `flutter analyze` passes with zero errors or warnings; `grep -rn "logEvent" lib/` matches only `lib/core/analytics/analytics_service.dart`.
-- [ ] `flutter test` passes, covering:
-  - `AnalyticsService`: dispatches `parking_details` and `navigation` (`borough`, `site_id`, `rack_type`) to multiple `AnalyticsSink`s; isolates sink exceptions.
-  - `ParkingSpotDetails` widget test: rebuilding `ParkingSpotDetails` multiple times emits `0` `parking_details` events; tapping navigation emits `1` `navigation` event.
-  - `SpotsRepository`: (1) returns existing `${appSupportDir}/bike_spots.geojson` immediately without network; (2) atomically seeds from `assets/spots.geojson` via `.tmp` rename when missing; (3) downloads remote updates to `.tmp`, updates `last_updated_timestamp`, and emits on `onSpotsUpdated`; (4) preserves cached file & timestamp on network failure; (5) executes one-time `parking_spots.db` cleanup safely.
-  - Accessibility guideline checks (`androidTapTargetGuideline`, `iOSTapTargetGuideline`, `labeledTapTargetGuideline`, `textContrastGuideline`) on `AdaptiveFab` and `ParkingSpotDetails` / `AdaptiveDetailsBody`.
-- [ ] Verified in `flutter_a11y_agent` review.
+- [x] `flutter analyze` passes with zero errors or warnings; `grep -rn "logEvent" lib/` matches only `lib/core/analytics/analytics_service.dart`.
+- [x] `flutter test` passes (`25/25` tests across `3` files), covering:
+  - `test/core/analytics_service_test.dart` (`7` tests): `ParkingSpot.fromJson` coordinate parsing, `AnalyticsService` multi-sink dispatch (`parking_details`, `navigation` with `borough`, `site_id`, `rack_type`) and sync/async sink fault isolation, plus `ParkingSpotDetails` Android & iOS widget rebuild tests (`0` `parking_details` across `4` rebuilds; `1` `navigation` on Navigate tap).
+  - `test/core/spots_repository_test.dart` (`9` tests): (1) returns existing `${appSupportDir}/bike_spots.geojson` immediately without network; (2) atomically seeds from `assets/spots.geojson` via `.seed.tmp` rename when missing or empty; (3) downloads remote updates to `.download.tmp`, updates `last_updated_timestamp`, and emits on `onSpotsUpdated`; (4) preserves cached file & timestamp on `SocketException` failure; (5) executes one-time `parking_spots.db` cleanup safely; (6) deduplicates concurrent syncs and handles `dispose()`.
+  - `test/features/spot_details/parking_spot_details_a11y_test.dart` (`9` tests): accessibility guideline checks (`androidTapTargetGuideline`, `iOSTapTargetGuideline`, `labeledTapTargetGuideline`, `textContrastGuideline`) across light & dark themes, semantic header on `siteId`, fallback `'Rack photo unavailable'` image semantics, `2.0x` text scaling (`320x480` zero-overflow), and pushed-route Back button targets/contrast on `AdaptiveFab` and `ParkingSpotDetails` / `AdaptiveDetailsBody`.
+- [x] Verified in `flutter_a11y_agent` review (follow-up contrast, dark-mode `CupertinoColors`, opaque iOS FAB, `liveRegion` loading overlay, and back-button semantics remediation merged in `bae5c2f`).
 - [ ] Manual verification checklist:
   - Cold start on iOS Simulator & Android Emulator in **Airplane Mode** (fresh install) immediately renders `36,812` NYC bike spots with zero blocking network modal.
   - Re-enable network: background sync updates cache when remote timestamp differs without resetting camera position.
