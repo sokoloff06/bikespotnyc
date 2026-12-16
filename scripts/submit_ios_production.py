@@ -446,7 +446,71 @@ def _ensure_review_detail(
         )
 
 
-def _inspect_app_infos_and_age_rating(client: AscClient, app_id: str) -> None:
+def _patch_age_rating_if_needed(
+    client: AscClient, age_id: str, age_attrs: dict[str, Any], *, label: str
+) -> None:
+    # BikeSpotNYC is a read-only NYC DOT bicycle parking map: no social media,
+    # user-to-user location sharing, or dating/relationship features.
+    factual_false_fields = (
+        "datingAndRelationships",
+        "sharedLocation",
+        "socialMedia",
+        "socialMediaAgeRestricted",
+    )
+    missing_age_patch = {
+        k: False for k in factual_false_fields if age_attrs.get(k) is None
+    }
+    if not age_id or not missing_age_patch:
+        return
+
+    patch_status, patch_resp = client.request(
+        "PATCH",
+        f"/ageRatingDeclarations/{age_id}",
+        json_body={
+            "data": {
+                "type": "ageRatingDeclarations",
+                "id": age_id,
+                "attributes": missing_age_patch,
+            }
+        },
+        allow_statuses=(404, 409, 410, 422),
+    )
+    if 200 <= patch_status < 300:
+        print(
+            f"::notice::Patched {label} ageRatingDeclaration ({age_id}) fields={sorted(missing_age_patch.keys())}"
+        )
+        return
+
+    print(
+        f"::notice::PATCH /ageRatingDeclarations/{age_id} ({label}) HTTP {patch_status}: {_format_asc_errors(patch_resp)}"
+    )
+    if patch_status in (409, 422):
+        fallback_patch = {
+            k: v
+            for k, v in missing_age_patch.items()
+            if k != "socialMediaAgeRestricted"
+        }
+        if fallback_patch and len(fallback_patch) < len(missing_age_patch):
+            fb_status, fb_resp = client.request(
+                "PATCH",
+                f"/ageRatingDeclarations/{age_id}",
+                json_body={
+                    "data": {
+                        "type": "ageRatingDeclarations",
+                        "id": age_id,
+                        "attributes": fallback_patch,
+                    }
+                },
+                allow_statuses=(404, 409, 410, 422),
+            )
+            print(
+                f"::notice::Fallback PATCH /ageRatingDeclarations/{age_id} ({label}) HTTP {fb_status} fields={sorted(fallback_patch.keys())}: {_format_asc_errors(fb_resp)}"
+            )
+
+
+def _inspect_app_infos_and_age_rating(
+    client: AscClient, app_id: str, ver_id: str
+) -> None:
     _, infos_resp = client.request(
         "GET", f"/apps/{app_id}/appInfos", params={"limit": 10}
     )
@@ -478,6 +542,7 @@ def _inspect_app_infos_and_age_rating(client: AscClient, app_id: str) -> None:
         )
         null_age_rating_fields: list[str] = []
         age_id = None
+        age_attrs: dict[str, Any] = {}
         if age_status == 200 and isinstance(age_resp.get("data"), dict):
             age_id = age_resp["data"].get("id")
             age_attrs = age_resp["data"].get("attributes") or {}
@@ -489,6 +554,45 @@ def _inspect_app_infos_and_age_rating(client: AscClient, app_id: str) -> None:
             "::notice::"
             f"appInfo={info_id} state={state} primaryCategory={primary_cat_id} "
             f"ageRatingId={age_id} null_age_rating_fields={null_age_rating_fields}"
+        )
+        if age_id:
+            _patch_age_rating_if_needed(client, age_id, age_attrs, label="appInfo")
+
+    ver_age_status, ver_age_resp = client.request(
+        "GET",
+        f"/appStoreVersions/{ver_id}/ageRatingDeclaration",
+        allow_statuses=(404, 410),
+    )
+    if ver_age_status == 200 and isinstance(ver_age_resp.get("data"), dict):
+        ver_age_id = ver_age_resp["data"].get("id") or ver_id
+        ver_age_attrs = ver_age_resp["data"].get("attributes") or {}
+        null_ver_fields = sorted(k for k, v in ver_age_attrs.items() if v is None)
+        print(
+            f"::notice::version ageRatingDeclaration ({ver_age_id}) null_fields={null_ver_fields}"
+        )
+        _patch_age_rating_if_needed(client, ver_age_id, ver_age_attrs, label="version")
+    else:
+        print(
+            f"::notice::GET /appStoreVersions/{ver_id}/ageRatingDeclaration HTTP {ver_age_status}; trying best-effort PATCH /ageRatingDeclarations/{ver_id}"
+        )
+        best_status, best_resp = client.request(
+            "PATCH",
+            f"/ageRatingDeclarations/{ver_id}",
+            json_body={
+                "data": {
+                    "type": "ageRatingDeclarations",
+                    "id": ver_id,
+                    "attributes": {
+                        "datingAndRelationships": False,
+                        "sharedLocation": False,
+                        "socialMedia": False,
+                    },
+                }
+            },
+            allow_statuses=(404, 409, 410, 422),
+        )
+        print(
+            f"::notice::Best-effort PATCH /ageRatingDeclarations/{ver_id} HTTP {best_status}: {_format_asc_errors(best_resp) if best_status >= 400 else 'ok'}"
         )
 
 
@@ -799,7 +903,7 @@ def main() -> int:
         bool(build_override),
     )
     _ensure_review_detail(client, ver_id, review_notes, prev_detail_attrs)
-    _inspect_app_infos_and_age_rating(client, app_id)
+    _inspect_app_infos_and_age_rating(client, app_id, ver_id)
     _submit_for_review(client, app_id, ver_id)
     return 0
 
