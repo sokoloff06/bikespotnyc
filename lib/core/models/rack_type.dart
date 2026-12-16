@@ -1,3 +1,4 @@
+/// Supported NYC bicycle rack types and their associated image assets.
 enum RackType {
   largeHoop('Large Hoop', 'assets/images/racks/large-hoop.avif'),
   smallHoop('Small Hoop', 'assets/images/racks/small-hoop.avif'),
@@ -10,11 +11,16 @@ enum RackType {
   staple('Staple', 'assets/images/racks/staple.png'),
   other('Other', 'assets/images/racks/other.png');
 
+  /// Creates a [RackType] variant with its [displayName] and [imagePath].
   const RackType(this.displayName, this.imagePath);
 
+  /// Human-readable label shown in spot details and analytics events.
   final String displayName;
+
+  /// Bundled asset path for this rack type's photo.
   final String imagePath;
 
+  /// Parses a raw NYC Open Data `racktype` string into a [RackType].
   factory RackType.fromString(String rackTypeString) {
     final normalizedRackType = rackTypeString
         .toUpperCase()
