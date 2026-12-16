@@ -1,0 +1,48 @@
+name: Google Play Production Promotion
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'distribution/play_release.json'
+      - 'distribution/whatsnew/**'
+      - 'scripts/promote_play_production.py'
+      - '.github/workflows/play_promote_production.yml'
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Optional existing Google Play versionCode override'
+        required: false
+        type: string
+      track:
+        description: 'Target Google Play track'
+        type: choice
+        options:
+          - production
+          - internal
+        default: 'production'
+
+jobs:
+  promote_play:
+    name: Promote Existing Play Bundle to Production
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Google Play API dependencies
+        run: python3 -m pip install --no-cache-dir google-auth requests
+
+      - name: Promote bundle and commit Play Store release
+        env:
+          DEPLOY_SERVICE_ACCOUNT_JSON: ${{ secrets.DEPLOY_SERVICE_ACCOUNT_JSON }}
+          PLAY_VERSION_CODE: ${{ github.event.inputs.version_code }}
+          PLAY_TRACK: ${{ github.event.inputs.track }}
+        run: python3 scripts/promote_play_production.py

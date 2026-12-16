@@ -23,6 +23,12 @@ FINAL_VERSION_STATES = {
     "PROCESSING_FOR_APP_STORE",
     "READY_FOR_SALE",
 }
+REQUIRED_REVIEW_CONTACT_FIELDS = (
+    "contactFirstName",
+    "contactLastName",
+    "contactPhone",
+    "contactEmail",
+)
 
 
 def _decode_private_key(raw_or_b64: str) -> Any:
@@ -46,6 +52,24 @@ def _make_jwt(key_id: str, issuer_id: str, private_key: Any) -> str:
     headers = {"alg": "ES256", "kid": key_id, "typ": "JWT"}
     token = jwt.encode(payload, private_key, algorithm="ES256", headers=headers)
     return token if isinstance(token, str) else token.decode("utf-8")
+
+
+def _format_asc_errors(data: dict[str, Any]) -> str:
+    errors = data.get("errors")
+    if not isinstance(errors, list):
+        return json.dumps(data, separators=(",", ":"))
+    parts: list[str] = []
+    for err in errors:
+        if not isinstance(err, dict):
+            parts.append(str(err))
+            continue
+        code = err.get("code", "")
+        title = err.get("title", "")
+        detail = err.get("detail", "")
+        source = err.get("source")
+        src_str = f" source={json.dumps(source, separators=(',', ':'))}" if source else ""
+        parts.append(f"[{code}] {title}: {detail}{src_str}".strip())
+    return " | ".join(parts)
 
 
 class AscClient:
@@ -84,12 +108,8 @@ class AscClient:
         if 200 <= resp.status_code < 300 or resp.status_code in allow_statuses:
             return resp.status_code, data
 
-        errors = data.get("errors", data)
-        print(
-            f"App Store Connect API error: {method} {path} -> HTTP {resp.status_code}",
-            file=sys.stderr,
-        )
-        print(json.dumps(errors, indent=2), file=sys.stderr)
+        summary = _format_asc_errors(data)
+        print(f"::error::ASC {method} {path} HTTP {resp.status_code}: {summary}")
         sys.exit(1)
 
 
@@ -145,9 +165,9 @@ def _ensure_version(
         ver_id = existing["id"]
         attrs = existing.get("attributes") or {}
         state = attrs.get("appStoreState") or "UNKNOWN"
-        print(f"Found existing iOS version {version_string} ({ver_id}) state={state}")
+        print(f"::notice::Found existing iOS version {version_string} ({ver_id}) state={state}")
         if state in FINAL_VERSION_STATES:
-            print(f"Version {version_string} is already in state {state}; nothing to submit.")
+            print(f"::notice::Version {version_string} is already in state {state}; nothing to submit.")
             return ver_id, True
 
         patch_attrs: dict[str, Any] = {}
@@ -167,7 +187,7 @@ def _ensure_version(
                     }
                 },
             )
-            print(f"Updated version attributes: {list(patch_attrs.keys())}")
+            print(f"::notice::Updated version {version_string} attributes={list(patch_attrs.keys())}")
         return ver_id, False
 
     _, created = client.request(
@@ -189,7 +209,7 @@ def _ensure_version(
         },
     )
     ver_id = created["data"]["id"]
-    print(f"Created iOS App Store version {version_string} ({ver_id})")
+    print(f"::notice::Created iOS App Store version {version_string} ({ver_id})")
     return ver_id, False
 
 
@@ -231,7 +251,7 @@ def _ensure_localization(
                 }
             },
         )
-        print(f"Updated {locale} localization ({loc_id}) fields={list(patch_attrs.keys())}")
+        print(f"::notice::Updated {locale} localization ({loc_id}) fields={list(patch_attrs.keys())}")
     else:
         create_attrs: dict[str, Any] = {"locale": locale, "whatsNew": whats_new}
         for key in fallback_fields:
@@ -252,7 +272,7 @@ def _ensure_localization(
                 }
             },
         )
-        print(f"Created {locale} localization ({created['data']['id']})")
+        print(f"::notice::Created {locale} localization ({created['data']['id']})")
 
 
 def _resolve_and_attach_build(
@@ -277,10 +297,7 @@ def _resolve_and_attach_build(
         )
         builds = builds_resp.get("data") or []
         if not builds:
-            print(
-                f"No VALID build found for app={app_id} version={build_version}",
-                file=sys.stderr,
-            )
+            print(f"::error::No VALID build found for app={app_id} version={build_version}")
             sys.exit(1)
         build_id = builds[0]["id"]
 
@@ -288,8 +305,7 @@ def _resolve_and_attach_build(
     build_attrs = build_resp["data"].get("attributes") or {}
     if build_attrs.get("processingState") != "VALID":
         print(
-            f"Build {build_id} processingState is {build_attrs.get('processingState')}, expected VALID",
-            file=sys.stderr,
+            f"::error::Build {build_id} processingState is {build_attrs.get('processingState')}, expected VALID"
         )
         sys.exit(1)
 
@@ -305,14 +321,16 @@ def _resolve_and_attach_build(
                 }
             },
         )
-        print(f"Set usesNonExemptEncryption=false on build {build_id}")
+        print(f"::notice::Set usesNonExemptEncryption=false on build {build_id}")
 
     client.request(
         "PATCH",
         f"/appStoreVersions/{ver_id}/relationships/build",
         json_body={"data": {"type": "builds", "id": build_id}},
     )
-    print(f"Attached build {build_id} (version={build_attrs.get('version')}) to {ver_id}")
+    print(
+        f"::notice::Attached build {build_id} (version={build_attrs.get('version')}) to version {ver_id}"
+    )
     return build_id
 
 
@@ -338,7 +356,7 @@ def _ensure_review_detail(
         "demoAccountRequired": False,
         "notes": review_notes,
     }
-    for key in ("contactFirstName", "contactLastName", "contactPhone", "contactEmail"):
+    for key in REQUIRED_REVIEW_CONTACT_FIELDS:
         val = existing_attrs.get(key) or prev_detail_attrs.get(key)
         if val:
             attrs[key] = val
@@ -356,24 +374,38 @@ def _ensure_review_detail(
                 }
             },
         )
-        print(f"Updated appStoreReviewDetail ({detail_id})")
-    else:
-        _, created = client.request(
-            "POST",
-            "/appStoreReviewDetails",
-            json_body={
-                "data": {
-                    "type": "appStoreReviewDetails",
-                    "attributes": attrs,
-                    "relationships": {
-                        "appStoreVersion": {
-                            "data": {"type": "appStoreVersions", "id": ver_id}
-                        }
-                    },
-                }
-            },
+        print(f"::notice::Updated appStoreReviewDetail ({detail_id})")
+        return
+
+    if not all(attrs.get(k) for k in REQUIRED_REVIEW_CONTACT_FIELDS):
+        missing = [k for k in REQUIRED_REVIEW_CONTACT_FIELDS if not attrs.get(k)]
+        print(
+            f"::notice::Skipping optional appStoreReviewDetails POST (missing prior fields: {missing})"
         )
-        print(f"Created appStoreReviewDetail ({created['data']['id']})")
+        return
+
+    post_status, post_resp = client.request(
+        "POST",
+        "/appStoreReviewDetails",
+        json_body={
+            "data": {
+                "type": "appStoreReviewDetails",
+                "attributes": attrs,
+                "relationships": {
+                    "appStoreVersion": {
+                        "data": {"type": "appStoreVersions", "id": ver_id}
+                    }
+                },
+            }
+        },
+        allow_statuses=(409, 422),
+    )
+    if 200 <= post_status < 300:
+        print(f"::notice::Created appStoreReviewDetail ({post_resp['data']['id']})")
+    else:
+        print(
+            f"::notice::appStoreReviewDetails POST returned HTTP {post_status}: {_format_asc_errors(post_resp)}"
+        )
 
 
 def _submit_for_review(client: AscClient, app_id: str, ver_id: str) -> None:
@@ -395,8 +427,24 @@ def _submit_for_review(client: AscClient, app_id: str, ver_id: str) -> None:
     )
     if active:
         state = (active.get("attributes") or {}).get("state")
-        print(f"Review submission {active['id']} is already {state}.")
+        print(f"::notice::Review submission {active['id']} is already {state}.")
         return
+
+    for stale in submissions:
+        if (stale.get("attributes") or {}).get("state") == "UNRESOLVED_ISSUES":
+            client.request(
+                "PATCH",
+                f"/reviewSubmissions/{stale['id']}",
+                json_body={
+                    "data": {
+                        "type": "reviewSubmissions",
+                        "id": stale["id"],
+                        "attributes": {"canceled": True},
+                    }
+                },
+                allow_statuses=(409, 422),
+            )
+            print(f"::notice::Canceled UNRESOLVED_ISSUES submission {stale['id']}")
 
     ready = next(
         (
@@ -408,7 +456,23 @@ def _submit_for_review(client: AscClient, app_id: str, ver_id: str) -> None:
     )
     if ready:
         sub_id = ready["id"]
-        print(f"Reusing READY_FOR_REVIEW submission {sub_id}")
+        print(f"::notice::Reusing READY_FOR_REVIEW submission {sub_id}")
+        _, items_resp = client.request(
+            "GET",
+            f"/reviewSubmissions/{sub_id}/items",
+            params={"include": "appStoreVersion", "limit": 50},
+        )
+        for item in items_resp.get("data") or []:
+            rel_ver = (
+                ((item.get("relationships") or {}).get("appStoreVersion") or {}).get("data")
+                or {}
+            ).get("id")
+            if rel_ver != ver_id:
+                client.request(
+                    "DELETE",
+                    f"/reviewSubmissionItems/{item['id']}",
+                    allow_statuses=(404, 409),
+                )
     else:
         _, created = client.request(
             "POST",
@@ -424,7 +488,7 @@ def _submit_for_review(client: AscClient, app_id: str, ver_id: str) -> None:
             },
         )
         sub_id = created["data"]["id"]
-        print(f"Created reviewSubmission {sub_id}")
+        print(f"::notice::Created reviewSubmission {sub_id}")
 
     item_status, _ = client.request(
         "POST",
@@ -445,9 +509,9 @@ def _submit_for_review(client: AscClient, app_id: str, ver_id: str) -> None:
         allow_statuses=(409,),
     )
     if item_status == 409:
-        print(f"appStoreVersion {ver_id} already attached to submission {sub_id}")
+        print(f"::notice::appStoreVersion {ver_id} already attached to submission {sub_id}")
     else:
-        print(f"Added appStoreVersion {ver_id} to reviewSubmission {sub_id}")
+        print(f"::notice::Added appStoreVersion {ver_id} to reviewSubmission {sub_id}")
 
     _, submitted_resp = client.request(
         "PATCH",
@@ -463,7 +527,7 @@ def _submit_for_review(client: AscClient, app_id: str, ver_id: str) -> None:
     final_state = ((submitted_resp.get("data") or {}).get("attributes") or {}).get(
         "state"
     )
-    print(f"Submitted reviewSubmission {sub_id}; state={final_state}")
+    print(f"::notice::Submitted reviewSubmission {sub_id}; state={final_state}")
 
 
 def main() -> int:
@@ -472,12 +536,13 @@ def main() -> int:
     issuer_id = os.environ.get("APP_STORE_CONNECT_ISSUER_ID", "").strip()
     if not key_raw.strip() or not key_id or not issuer_id:
         print(
-            "Missing APP_STORE_CONNECT_API_KEY_P8, APP_STORE_CONNECT_KEY_ID, or APP_STORE_CONNECT_ISSUER_ID",
-            file=sys.stderr,
+            "::error::Missing APP_STORE_CONNECT_API_KEY_P8, APP_STORE_CONNECT_KEY_ID, or APP_STORE_CONNECT_ISSUER_ID"
         )
         return 1
 
-    config_path = Path(__file__).resolve().parent.parent / "distribution" / "ios_release.json"
+    config_path = (
+        Path(__file__).resolve().parent.parent / "distribution" / "ios_release.json"
+    )
     config = json.loads(config_path.read_text(encoding="utf-8"))
 
     app_id = str(config["appId"])
