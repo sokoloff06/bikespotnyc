@@ -3,8 +3,8 @@
 - **Slug:** `indie-review-share-prompt`
 - **Roadmap IDs:** `DEV-P1-1` + `MKT-P1-1`
 - **Owner / Strategist:** `product-strategist`
-- **Status:** `Ready for Dev` *(Wave 2 — sequenced after `DEV-P0-2` lands `lib/core/analytics/analytics_service.dart` and `lib/features/map/`)*
-- **Target Module(s):** `lib/features/review_prompt/`, `lib/core/analytics/analytics_service.dart`, `lib/features/map/parking_map_screen.dart`, `lib/features/spot_details/parking_spot_details.dart`, `lib/main.dart`, `pubspec.yaml`
+- **Status:** `In Progress (Wave 2)` *(decoupled from `parking_map_screen.dart` and `parking_spot_details.dart` via `lib/main.dart` observer + `AnalyticsSink` so Wave 2 runs in parallel with `DEV-P2-2`)*
+- **Target Module(s):** `lib/features/review_prompt/`, `lib/core/analytics/analytics_service.dart`, `lib/main.dart`, `pubspec.yaml`, `test/features/review_prompt/`
 
 ---
 
@@ -18,25 +18,29 @@
 ---
 
 ## 2. User Experience & Acceptance Criteria
-- **Dependencies:** Add `in_app_review`, `firebase_remote_config`, and `share_plus` to `pubspec.yaml` in the Wave 2 implementation branch (keep Wave 1 `pubspec.yaml` at `1.1.4+13`).
+- **Dependencies:** Add `in_app_review`, `firebase_remote_config`, and `share_plus` to `pubspec.yaml` in the Wave 2 implementation branch (preserve the active `origin/develop` `version:` string untouched until release promotion).
 - **Remote Config Experiment (`MKT-P1-1`):**
   - Parameter key: `review_prompt_variant` (in-app default: `"off"`).
   - Experiment split configured in Firebase Remote Config: **`50%` `"off"` (control)** vs. **`50%` `"after_2_navs"` (treatment)**.
   - Fetch & activate asynchronously during app startup (`fetchAndActivate()` with safe timeout / non-blocking catch) so cold start is never delayed.
-- **Trigger, Frequency Caps & Happy Path:**
-  1. **Track Navigation Milestone:** Each time the user taps Navigate (`_showMapSelection` -> `logNavigationStarted`), increment `SharedPreferences` integer `review_prompt_nav_count` **without delaying external Maps launch**.
-  2. **Lifecycle Trigger (`AppLifecycleState.resumed`):** When the app returns to foreground (`WidgetsBindingObserver.didChangeAppLifecycleState(AppLifecycleState.resumed)` — e.g., when returning from Apple/Google Maps or on next app open), evaluate eligibility:
+- **Trigger, Frequency Caps & Happy Path (Decoupled Architecture):**
+  1. **Track Navigation Milestone via `ReviewPromptNavigationSink`:** Register `ReviewPromptNavigationSink` (implementing `AnalyticsSink`) in `AnalyticsService` inside `lib/main.dart`. Whenever `AnalyticsService.logNavigationStarted` dispatches `'navigation'`, `ReviewPromptNavigationSink` asynchronously invokes `ReviewPromptService.recordNavigation()` (incrementing `SharedPreferences` integer `review_prompt_nav_count`) **without touching `ParkingSpotDetails` and without delaying external Maps launch**. Non-`'navigation'` events (`parking_details`, `map_filter_changed`, `review_prompt_shown`, `review_prompt_action`) are ignored.
+  2. **Lifecycle Trigger (`AppLifecycleState.resumed`) via `ReviewPromptObserver`:** `ReviewPromptObserver` (`WidgetsBindingObserver` initialized in `lib/main.dart` with `GlobalKey<NavigatorState>` attached to `CupertinoApp.navigatorKey` / `MaterialApp.navigatorKey`) evaluates eligibility on `didChangeAppLifecycleState(AppLifecycleState.resumed)` (e.g., returning from Apple/Google Maps or on next app open):
      - `review_prompt_variant == 'after_2_navs'`
      - `review_prompt_nav_count >= 2`
      - Not currently displaying a prompt (`_isPromptShowing == false`)
      - Cooldown satisfied: `review_prompt_last_shown_at == null` or `>= 90` days elapsed
      - Annual cap satisfied: `< 2` prompts shown within the trailing `365` days (stored timestamps/counter)
+     When eligible and `navigatorKey.currentContext` is mounted inside the active `Navigator`, present the platform-adaptive prompt and log `review_prompt_shown` once via `AnalyticsService`.
   3. **Non-Gated Indie Developer Copy (Store-Policy Compliant):**
      - Never ask a pre-filter sentiment question ("Are you enjoying the app?") or suppress negative feedback — directly comply with Apple App Store Review Guidelines (`1.1.7` / `3.2.2`) and Google Play In-App Review policies.
      - **Body Copy:** *"Hi! I'm an individual developer maintaining BikeSpot NYC for free. If it's been useful on your rides, leaving a quick rating or sharing it with a fellow NYC cyclist really helps spread the word!"*
   4. **User Actions:**
      - **Rate BikeSpot:** Logs `review_prompt_action(action: 'rate')`, records shown timestamp/annual cap, dismisses prompt, and invokes `InAppReview.instance.requestReview()` (if `await InAppReview.instance.isAvailable()`, else falls back cleanly to `openStoreListing(appStoreId: '6753570808')` or closes silently without error).
-     - **Share with a Cyclist:** Logs `review_prompt_action(action: 'share')`, records shown timestamp/annual cap, dismisses prompt, and invokes `SharePlus.instance.share(...)` with NYC bike rack copy + App Store/Play Store link *(seamlessly upgradeable to a `P2.9` OneLink URL later)*.
+     - **Share with a Cyclist (Dual-Platform Store Links — approved `2026-12-16`):** Logs `review_prompt_action(action: 'share')`, records shown timestamp/annual cap, dismisses prompt, and invokes `SharePlus.instance.share(...)` with a dual-platform share message containing **both** store URLs prior to `P2.9` OneLink:
+       - **iOS (App Store):** `https://apps.apple.com/us/app/id6753570808`
+       - **Android (Google Play):** `https://play.google.com/store/apps/details?id=com.visokolov.bikespotnyc`
+       - **Share Message Format:** *"Find 36,800+ free NYC bike racks & bike corrals (works offline too) with BikeSpot NYC:\niOS: https://apps.apple.com/us/app/id6753570808\nAndroid: https://play.google.com/store/apps/details?id=com.visokolov.bikespotnyc"* *(seamlessly upgradeable to a `P2.9` OneLink URL later)*.
      - **Not Now:** Logs `review_prompt_action(action: 'dismiss')`, sets `90`-day cooldown + updates annual show count (`max 2/yr`), closes prompt.
 - **Platform Behavior:**
   - **iOS (`Cupertino`):** Present via `showCupertinoDialog` (`CupertinoAlertDialog`) or `CupertinoPopupSurface` modal sheet with stacked `CupertinoDialogAction` / `CupertinoButton` controls (`Rate BikeSpot` emphasized, `Share with a Cyclist`, `Not Now`).
@@ -46,7 +50,7 @@
   - **OS Review Quota / Simulator:** If `InAppReview.isAvailable()` returns `false` or throws `PlatformException`, fail gracefully without showing error alerts; cooldown still prevents nagging.
   - **Rapid `AppLifecycleState.resumed` Transitions:** Guard with in-memory `_isPromptShowing` lock and persist `last_shown_at` immediately upon presentation so notification-shade/app-switcher toggles cannot trigger duplicate prompts.
   - **Share Cancelled:** Dismissing the native share sheet triggers zero errors.
-  - **Mounted Check:** Confirm `mounted` / `context.mounted` after `await` before presenting dialog or launching review/share sheets.
+  - **Navigator & Mounted Guard:** Confirm `navigatorKey.currentContext != null && navigatorKey.currentContext!.mounted` after `await` before presenting dialog or launching review/share sheets; attaching `navigatorKey` directly to `CupertinoApp.navigatorKey` and `MaterialApp.navigatorKey` guarantees an active `Navigator` and `Overlay` context.
 - **Accessibility Requirements (for `flutter_a11y_agent` review):**
   - All 3 interactive actions (**Rate BikeSpot**, **Share with a Cyclist**, **Not Now**) satisfy `>=48x48` dp (Android) / `>=44x44` pt (iOS) minimum tap target sizes.
   - Explicit `Semantics` (`header: true` on title, `button: true` with descriptive labels on all actions, `liveRegion` / focus announcement on dialog open).
@@ -55,21 +59,24 @@
 ---
 
 ## 3. Architecture & File Boundaries
-Requires `DEV-P0-2` merged on `develop` first (`lib/core/analytics/analytics_service.dart` and `lib/features/map/`).
+Designed for **0% UI-file overlap** with Wave 2 `DEV-P2-2` (`lib/features/map/` and `lib/core/data/spots_repository.dart`):
 
 - **Create:**
   - `lib/features/review_prompt/review_prompt_service.dart` (Remote Config reader, `SharedPreferences` nav count / `90`-day cooldown / `2`/yr cap logic, `recordNavigation()`, `shouldShowPrompt()`, `markShown()`)
-  - `lib/features/review_prompt/review_prompt_dialog.dart` (platform-adaptive `Cupertino` / `Material` prompt UI + `InAppReview` + `SharePlus` invocation)
+  - `lib/features/review_prompt/review_prompt_dialog.dart` (platform-adaptive `Cupertino` / `Material` prompt UI + `InAppReview` + `SharePlus` dual-platform store URL share copy)
+  - `lib/features/review_prompt/review_prompt_observer.dart` (`WidgetsBindingObserver` + `GlobalKey<NavigatorState>` triggering prompt presentation cleanly on `AppLifecycleState.resumed`)
+  - `lib/features/review_prompt/review_prompt_navigation_sink.dart` (`AnalyticsSink` listening strictly for `'navigation'` events and forwarding asynchronously to `ReviewPromptService.recordNavigation()`)
   - `test/features/review_prompt/review_prompt_service_test.dart`
-  - `test/features/review_prompt/review_prompt_dialog_test.dart`
+  - `test/features/review_prompt/review_prompt_dialog_test.dart` (including `ReviewPromptNavigationSink` & `ReviewPromptObserver` integration tests)
 - **Modify:**
   - `pubspec.yaml` (Wave 2 implementation branch: add `in_app_review`, `firebase_remote_config`, `share_plus`)
-  - `lib/core/analytics/analytics_service.dart` (add `logReviewPromptShown` and `logReviewPromptAction`)
-  - `lib/main.dart` (provide `ReviewPromptService` and fire non-blocking Remote Config `fetchAndActivate()`)
-  - `lib/features/map/parking_map_screen.dart` (minimal `WidgetsBindingObserver` `didChangeAppLifecycleState` hook calling `ReviewPromptController` on `AppLifecycleState.resumed`)
-  - `lib/features/spot_details/parking_spot_details.dart` (call `ReviewPromptService.recordNavigation()` inside `_showMapSelection`)
+  - `lib/core/analytics/analytics_service.dart` (add `logReviewPromptShown` and `logReviewPromptAction` — additive methods only)
+  - `lib/main.dart` (instantiate `ReviewPromptService`, register `[FirebaseAnalyticsSink(), ReviewPromptNavigationSink(...)]` in `AnalyticsService`, fire non-blocking Remote Config `fetchAndActivate()`, register `ReviewPromptObserver` with `GlobalKey<NavigatorState>`, and pass `navigatorKey` to `CupertinoApp` & `MaterialApp`)
 - **Do Not Touch (Conflict Guard):**
-  - Do not modify `lib/core/data/spots_repository.dart`, `lib/core/models/parking_spot.dart`, `lib/features/spot_details/widgets/adaptive_details_body.dart` (reserved for `DEV-P2-1`), or `ios/Runner.xcodeproj/project.pbxproj`.
+  - **Do not modify `lib/features/map/parking_map_screen.dart` or `lib/features/map/widgets/`** (reserved for `DEV-P2-2` in Wave 2).
+  - **Do not modify `lib/features/spot_details/parking_spot_details.dart` or `lib/features/spot_details/widgets/adaptive_details_body.dart`** (untouched in Wave 2; `adaptive_details_body.dart` reserved for `DEV-P2-1` in Wave 3).
+  - Do not modify `lib/core/data/spots_repository.dart`, `lib/core/models/parking_spot.dart`, or `ios/Runner.xcodeproj/project.pbxproj`.
+  - Do not alter existing `AnalyticsService` methods or `DEV-P2-2`'s `logMapFilterChanged`.
 
 ---
 
@@ -91,7 +98,8 @@ Events emit strictly through `AnalyticsService` on presentation/tap callbacks �
 - [ ] `flutter analyze` passes with zero errors or warnings.
 - [ ] `flutter test` passes:
   - Service unit tests: `variant == "off"` suppresses prompt; `nav_count < 2` suppresses prompt; `nav_count >= 2` + `"after_2_navs"` shows once; `90`-day cooldown blocks prompt until day `90`; max `2`/yr cap blocks 3rd prompt within `365` days; concurrent `resumed` events cannot double-trigger.
-  - Widget tests: iOS (`Cupertino`) & Android (`Material`) prompt rendering, non-gated indie copy, `Rate` / `Share` / `Not Now` callbacks, analytics assertions (`review_prompt_shown` & `review_prompt_action`), `2.0x` text scale overflow check, and accessibility checks (`androidTapTargetGuideline`, `iOSTapTargetGuideline`, `labeledTapTargetGuideline`, `textContrastGuideline`).
+  - Observer & sink tests: `ReviewPromptNavigationSink` increments nav count on `'navigation'` only (ignoring `'parking_details'` and `'map_filter_changed'`); `ReviewPromptObserver` shows prompt via `GlobalKey<NavigatorState>` on `AppLifecycleState.resumed`.
+  - Dialog widget tests: iOS (`Cupertino`) & Android (`Material`) prompt rendering, non-gated indie copy, **Share with a Cyclist** passes both `https://apps.apple.com/us/app/id6753570808` and `https://play.google.com/store/apps/details?id=com.visokolov.bikespotnyc`, `Rate` / `Share` / `Not Now` callbacks, analytics assertions (`review_prompt_shown` & `review_prompt_action`), `2.0x` text scale overflow check, and accessibility checks (`androidTapTargetGuideline`, `iOSTapTargetGuideline`, `labeledTapTargetGuideline`, `textContrastGuideline`).
 - [ ] Verified in `flutter_a11y_agent` review.
 - [ ] Manual verification checklist:
-  - On iOS Simulator & Android Emulator: navigate twice -> background & resume app -> verify prompt appears only on resume (`AppLifecycleState.resumed`) -> verify **Share with a Cyclist** opens native share sheet, **Rate BikeSpot** triggers `InAppReview`, **Not Now** enforces cooldown; test Remote Config `"off"` override suppresses prompt; verify GA4 DebugView receives `review_prompt_shown` and `review_prompt_action`.
+  - On iOS Simulator & Android Emulator: navigate twice -> background & resume app -> verify prompt appears only on resume (`AppLifecycleState.resumed`) -> verify **Share with a Cyclist** opens native share sheet with both App Store and Play Store links, **Rate BikeSpot** triggers `InAppReview`, **Not Now** enforces cooldown; test Remote Config `"off"` override suppresses prompt; verify GA4 DebugView receives `review_prompt_shown` and `review_prompt_action`.
