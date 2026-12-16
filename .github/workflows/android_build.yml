@@ -44,6 +44,12 @@ jobs:
       - name: Get packages
         run: flutter pub get
 
+      - name: Analyze Dart code
+        run: flutter analyze
+
+      - name: Run automated tests
+        run: flutter test
+
       - name: Decode Keystore
         id: decode_keystore
         # Decode the base64 secret and create the keystore file
@@ -82,6 +88,7 @@ jobs:
   deploy:
     name: Deploy to Play Store
     needs: build_android
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Download Artifact
@@ -97,4 +104,4 @@ jobs:
           packageName: com.visokolov.bikespotnyc # Replace with your app's package name
           releaseFiles: app/build/outputs/bundle/release/*.aab
           track: internal # Use 'production', 'beta', or 'alpha' for other tracks
-          status: draft
+          status: completed

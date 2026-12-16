@@ -2,7 +2,7 @@
 
 ## 1. App Identity
 - **App Name:** BikeSpotNYC ("NYC Bicycle Parking")
-- **Framework & SDK:** Flutter `>=3.47.7`, Dart `>=3.11.0 <4.0.0` (`pubspec.yaml` version `1.1.4+13`)
+- **Framework & SDK:** Flutter `>=3.47.7`, Dart `>=3.11.0 <4.0.0` (`pubspec.yaml` version `1.2.0+14`)
 - **Bundle / Application ID:** `com.visokolov.bikespotnyc` (iOS & Android)
 - **Firebase Project:** `bikespot-nyc` (`firebase.json`)
 
@@ -29,7 +29,6 @@ Any feature adding user interactions must document new events and parameters in 
 
 ### Parallel Development Rules
 - **Avoid merge collisions in `lib/features/map/parking_map_screen.dart`:** Do not run multiple concurrent feature branches that heavily edit `lib/features/map/parking_map_screen.dart`. Extract new capabilities into `lib/features/<feature>/` and shared services into `lib/core/` (such as `lib/core/analytics/analytics_service.dart`) so parallel worktrees touch isolated directories.
-- **Tech debt note:** Remove the redundant legacy `lib/blueprint.md` in the next code PR that bumps the `pubspec.yaml` build number.
 - **Flutter quality & safety:** Keep UI responsive across iOS (`Cupertino`) and Android (`Material`), guard async `setState` / `Navigator` / `ScaffoldMessenger` calls with `mounted` / `context.mounted`, maintain accessibility tap targets (`>=48x48` dp Android, `>=44x44` pt iOS) and semantic labels, and avoid expensive I/O inside `build()`.
 
 ## 5. Verification, Automated Tests & Secret Hygiene
@@ -50,4 +49,4 @@ Any feature adding user interactions must document new events and parameters in 
   git merge --no-ff feature/<slug> -m "Merge branch 'feature/<slug>' into develop"
   git push origin HEAD:develop
   ```
-- **CI Deploy Warning (`master`):** This repository's production branch is `master` (not `main`). Pushing changes touching `android/**`, `lib/**`, `.github/**`, or `pubspec.yaml` to `master` triggers `.github/workflows/android_build.yml`, which builds a signed `.aab` and uploads a draft release to Google Play's `internal` track. Only promote code changes from `develop` to `master` when bumping `version` (`+N`) in `pubspec.yaml` for a release or when explicitly approved by the user.
+- **CI Deploy Warning (`master`):** This repository's production branch is `master` (not `main`). Pushing changes touching `android/**`, `lib/**`, `.github/**`, or `pubspec.yaml` to `master` triggers `.github/workflows/android_build.yml`, which runs `flutter analyze` and `flutter test`, builds a signed `.aab`, and publishes (`status: completed`) to Google Play's `internal` track. Only promote code changes from `develop` to `master` when bumping `version` (`+N`) in `pubspec.yaml` for a release or when explicitly approved by the user.
