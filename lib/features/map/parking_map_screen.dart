@@ -49,6 +49,8 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   @override
   void initState() {
     super.initState();
+    const accessToken = String.fromEnvironment('MAPBOX_ACCESS_TOKEN');
+    mapbox.MapboxOptions.setAccessToken(accessToken);
     _spotsRepository = widget.spotsRepository ?? context.read<SpotsRepository>();
     _analyticsService =
         widget.analyticsService ?? context.read<AnalyticsService>();
@@ -175,9 +177,6 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const accessToken = String.fromEnvironment('MAPBOX_ACCESS_TOKEN');
-    mapbox.MapboxOptions.setAccessToken(accessToken);
-
     final mapWidget = mapbox.MapWidget(
       key: const ValueKey('mapboxMap'),
       styleUri: mapbox.MapboxStyles.MAPBOX_STREETS,
@@ -191,17 +190,21 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
 
     final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
 
-    return Scaffold(
-      body: Stack(
-        children: [
-          mapWidget,
-          if (isIOS) AdaptiveFab(onPressed: _centerOnUser),
-          _buildLoadingIndicator(),
-        ],
-      ),
-      floatingActionButton: !isIOS
-          ? AdaptiveFab(onPressed: _centerOnUser)
-          : null,
+    return Stack(
+      children: [
+        Scaffold(
+          body: Stack(
+            children: [
+              mapWidget,
+              if (isIOS) AdaptiveFab(onPressed: _centerOnUser),
+            ],
+          ),
+          floatingActionButton: !isIOS
+              ? AdaptiveFab(onPressed: _centerOnUser)
+              : null,
+        ),
+        _buildLoadingIndicator(),
+      ],
     );
   }
 
@@ -407,7 +410,23 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
           color: Colors.black.withValues(alpha: 0.5),
           dismissible: false,
         ),
-        const Center(child: CircularProgressIndicator()),
+        Center(
+          child: Semantics(
+            container: true,
+            liveRegion: true,
+            label: 'Loading bicycle parking spots',
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black87,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Padding(
+                padding: EdgeInsets.all(20),
+                child: CircularProgressIndicator(color: Colors.white),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }

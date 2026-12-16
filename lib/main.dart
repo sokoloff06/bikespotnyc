@@ -44,23 +44,45 @@ Future<void> main() async {
 
 /// Root widget configuring the platform-adaptive application shell.
 class MyApp extends StatelessWidget {
+  /// Accessible high-contrast primary brand color (clears 4.5:1 AA with white).
+  static const Color primaryColor = Color(0xFF0056B3);
+
+  /// Builds the Material theme for the given [brightness].
+  static ThemeData buildMaterialTheme(Brightness brightness) {
+    return ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: primaryColor,
+        brightness: brightness,
+      ),
+    );
+  }
+
+  /// Builds the Cupertino theme for the optional [brightness].
+  static CupertinoThemeData buildCupertinoTheme([Brightness? brightness]) {
+    return CupertinoThemeData(
+      brightness: brightness,
+      primaryColor: primaryColor,
+    );
+  }
+
   /// Creates [MyApp].
   const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     if (defaultTargetPlatform == TargetPlatform.iOS) {
-      return const CupertinoApp(
+      return CupertinoApp(
         title: 'NYC Bicycle Parking',
-        theme: CupertinoThemeData(primaryColor: CupertinoColors.systemBlue),
-        home: ParkingMapScreen(),
+        theme: buildCupertinoTheme(),
+        home: const ParkingMapScreen(),
         debugShowCheckedModeBanner: false,
       );
     }
 
     return MaterialApp(
       title: 'NYC Bicycle Parking',
-      theme: ThemeData(primarySwatch: Colors.blue),
+      theme: buildMaterialTheme(Brightness.light),
+      darkTheme: buildMaterialTheme(Brightness.dark),
       home: const ParkingMapScreen(),
       debugShowCheckedModeBanner: false,
     );

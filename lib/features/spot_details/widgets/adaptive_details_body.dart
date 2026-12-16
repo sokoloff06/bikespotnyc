@@ -23,18 +23,25 @@ class AdaptiveDetailsBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
+    final cupertinoTheme = isIOS ? CupertinoTheme.of(context) : null;
+    final materialTheme = isIOS ? null : Theme.of(context);
 
-    // Use Material theme for styles on both platforms to ensure color consistency.
-    // The Cupertino text styles are preserved but with colors from the Material theme.
     final titleStyle = isIOS
-        ? CupertinoTheme.of(context).textTheme.navLargeTitleTextStyle.copyWith(
-            color: Theme.of(context).textTheme.headlineSmall?.color,
-          )
-        : Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold);
+        ? cupertinoTheme!.textTheme.navLargeTitleTextStyle
+        : materialTheme!.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+          );
 
-    final bodyStyle = Theme.of(context).textTheme.bodyLarge;
+    final bodyStyle = isIOS
+        ? cupertinoTheme!.textTheme.textStyle
+        : materialTheme!.textTheme.bodyLarge;
+
+    final fallbackBackground = isIOS
+        ? CupertinoColors.secondarySystemBackground.resolveFrom(context)
+        : materialTheme!.colorScheme.surfaceContainerHighest;
+    final fallbackIconColor = isIOS
+        ? CupertinoColors.secondaryLabel.resolveFrom(context)
+        : materialTheme!.colorScheme.onSurfaceVariant;
 
     final imageWidget = Image.asset(
       parkingSpot.rackType.imagePath,
@@ -47,28 +54,39 @@ class AdaptiveDetailsBody extends StatelessWidget {
           'Failed to load rack image (${parkingSpot.rackType.imagePath}): $error',
         );
         return Semantics(
+          container: true,
+          image: true,
           label: 'Rack photo unavailable',
           child: Container(
             height: 200,
             width: double.infinity,
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            child: const Icon(Icons.image_not_supported, size: 100),
+            color: fallbackBackground,
+            child: Icon(
+              Icons.image_not_supported,
+              size: 100,
+              color: fallbackIconColor,
+            ),
           ),
         );
       },
     );
 
-    final navigateButton = isIOS
-        ? CupertinoButton.filled(
-            minimumSize: const Size(120, 44),
-            onPressed: onNavigatePressed,
-            child: const Text('Navigate'),
-          )
-        : ElevatedButton(
-            style: ElevatedButton.styleFrom(minimumSize: const Size(120, 48)),
-            onPressed: onNavigatePressed,
-            child: const Text('Navigate'),
-          );
+    final navigateButton = Semantics(
+      hint: 'Opens map selection for directions',
+      child: isIOS
+          ? CupertinoButton.filled(
+              minimumSize: const Size(120, 44),
+              onPressed: onNavigatePressed,
+              child: const Text('Navigate'),
+            )
+          : ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size(120, 48),
+              ),
+              onPressed: onNavigatePressed,
+              child: const Text('Navigate'),
+            ),
+    );
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -77,7 +95,11 @@ class AdaptiveDetailsBody extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(parkingSpot.siteId, style: titleStyle),
+              Semantics(
+                header: true,
+                label: 'Site ID ${parkingSpot.siteId}',
+                child: Text(parkingSpot.siteId, style: titleStyle),
+              ),
               const SizedBox(height: 16),
               imageWidget,
               const SizedBox(height: 16),

@@ -15,6 +15,15 @@ class AdaptiveFab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (defaultTargetPlatform == TargetPlatform.iOS) {
+      final surfaceColor = CupertinoColors.systemBackground.resolveFrom(
+        context,
+      );
+      final borderColor = CupertinoColors.separator.resolveFrom(context);
+      final iconColor = const CupertinoDynamicColor.withBrightness(
+        color: Color(0xFF0056B3),
+        darkColor: Color(0xFF66B2FF),
+      ).resolveFrom(context);
+
       return Positioned(
         bottom: 50,
         right: 15,
@@ -22,15 +31,28 @@ class AdaptiveFab extends StatelessWidget {
           child: Semantics(
             button: true,
             label: 'Center map on my location',
-            child: CupertinoButton(
-              minimumSize: const Size(44, 44),
-              color: CupertinoColors.white.withValues(alpha: 0.8),
-              padding: const EdgeInsets.all(8.0),
-              borderRadius: BorderRadius.circular(50),
-              onPressed: onPressed,
-              child: const Icon(
-                CupertinoIcons.location_fill,
-                color: CupertinoColors.activeBlue,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: surfaceColor,
+                shape: BoxShape.circle,
+                border: Border.all(color: borderColor),
+                boxShadow: [
+                  BoxShadow(
+                    color: CupertinoColors.black.withValues(alpha: 0.15),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: CupertinoButton(
+                minimumSize: const Size(44, 44),
+                padding: const EdgeInsets.all(8.0),
+                borderRadius: BorderRadius.circular(50),
+                onPressed: onPressed,
+                child: Icon(
+                  CupertinoIcons.location_fill,
+                  color: iconColor,
+                ),
               ),
             ),
           ),

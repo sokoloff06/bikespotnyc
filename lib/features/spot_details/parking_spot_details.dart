@@ -107,12 +107,21 @@ class ParkingSpotDetails extends StatelessWidget {
     );
 
     if (defaultTargetPlatform == TargetPlatform.iOS) {
+      final canPop = Navigator.maybeOf(context)?.canPop() ?? false;
       return CupertinoPageScaffold(
-        navigationBar: const CupertinoNavigationBar(
-          middle: Text('Parking Spot Details'),
+        navigationBar: CupertinoNavigationBar(
+          middle: const Text('Parking Spot Details'),
+          leading: canPop
+              ? MergeSemantics(
+                  child: Semantics(
+                    button: true,
+                    label: CupertinoLocalizations.of(context).backButtonLabel,
+                    child: const CupertinoNavigationBarBackButton(),
+                  ),
+                )
+              : null,
         ),
-        // Set background color to match the Material theme for consistency.
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        backgroundColor: CupertinoTheme.of(context).scaffoldBackgroundColor,
         child: body,
       );
     }
