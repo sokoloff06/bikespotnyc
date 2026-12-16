@@ -89,4 +89,34 @@ Refreshed `2026-12-16` from live MCP queries across GA4 (`properties/507306449`)
   - **Listing (`en-US`):** Subtitle `Find bike parking in NYC`; keywords `bike, bicycle, parking, nyc, new york, new york city, racks, rack, parking spot`; `0` written reviews; `analyticsReportRequests` empty (`[]`).
 - **NYC DOT GeoJSON (`assets/spots.geojson`):**
   - **`36,812` total spots** (`837` Bike Corrals + `35,975` street racks including `13,895` Large Hoop, `13,613` Small Hoop, `6,842` U Rack, `1,196` Wave Rack, plus minor variants).
-  - Unused fields already in GeoJSON (`lib/parking_spot.dart` ignores them): `ifoaddress`, `onstreet`, `fromstreet`, `tostreet`, `side_of_st`, `ntaname`, `boroname`, `program`, `date_inst`.
+- **Unused fields already in GeoJSON (`lib/parking_spot.dart` ignores them):** `ifoaddress`, `onstreet`, `fromstreet`, `tostreet`, `side_of_st`, `ntaname`, `boroname`, `program`, `date_inst`.
+
+---
+
+## 4. Post-P0 Live Applied Changes (`2026-12-16`)
+
+### Google Ads (`customer_id: 9831047929` under MCC `1419337943`)
+- **Conversion Goals (`P0.1` / `P0.2` applied & read-back verified):**
+  - `customers/9831047929/conversionActions/7328798332` (`Install`, `GOOGLE_PLAY_DOWNLOAD`): `primary_for_goal = False` (leaving `7341254314` `Android First open` as sole Android Primary).
+  - `customers/9831047929/conversionActions/7375421216` (`iOS session_start`): `primary_for_goal = False`, `category = PAGE_VIEW`.
+  - `customers/1419337943/conversionActions/7446051533` (`iOS navigation`): `primary_for_goal = False`, `category = ENGAGEMENT`.
+  - `customers/1419337943/conversionActions/7446237288` (`Android navigation`): `status = ENABLED`, `primary_for_goal = False`, `category = ENGAGEMENT` (leaving `7375421225` `iOS First open` as sole iOS Primary).
+- **Uploaded YouTube Unlisted 15s Videos (`YouTubeVideoUploadService` -> `AssetService`):**
+  - Vertical `9:16` (`bikespot_ads_15s_vertical_9x16.mp4`): upload `customers/9831047929/youTubeVideoUploads/7846024501`, YouTube ID `loXXeEhYFV0` (`https://www.youtube.com/watch?v=loXXeEhYFV0`), Asset `customers/9831047929/assets/449059855750`.
+  - Square `1:1` (`bikespot_ads_15s_square_1x1.mp4`): upload `customers/9831047929/youTubeVideoUploads/7846026934`, YouTube ID `ZvuLTGL-SEY` (`https://www.youtube.com/watch?v=ZvuLTGL-SEY`), Asset `customers/9831047929/assets/449059863658`.
+- **Real BikeSpotNYC App Screenshot `IMAGE` Assets (`9831047929`):**
+  - `BikeSpotNYC Real Map 1080x1080` (`448958167019`), `BikeSpotNYC Real Map 1080x1350` (`449129096307`), `BikeSpotNYC Real Details 1080x1350` (`449059342321`), `BikeSpotNYC Real Details 1080x1080` (`449059335268`), `BikeSpotNYC Real Composite 1200x628` (`449059342333`).
+- **Campaign Creatives Read-Back Verified:**
+  - `23082239735` (`Bikes - Android ACi`, `ENABLED`, `$50/d` priority) / `Ad 777198163911`: `5` headlines (`36,800+ Free NYC Bike Racks`, `NYC Bike Rack & Corral Map`), `5` descriptions (`Map 36,800+ NYC DOT bike racks & corrals with rack photos and 1-tap cycling directions.`), `20` images preserved, `5` YouTube videos (`lwrpo6OTy18`, `n_X4taoQ26A`, `gyu01lUqfII`, `loXXeEhYFV0`, `ZvuLTGL-SEY`).
+  - `23244581198` (`Bikes - iOS ACi`, `ENABLED`, `$100/d` priority):
+    - `Ad group 1` (`191273649751` / `Ad 783320437808`): all `5` original headlines preserved untouched; `5` descriptions (`3` kept + `2` new approved; `"Preview real rack photos..."` omitted); `15` images (`7` `LOW` AI images removed, `10` kept + `5` new real app screenshots); `4` YouTube videos (`lwrpo6OTy18`, `gyu01lUqfII`, `loXXeEhYFV0`, `ZvuLTGL-SEY`).
+    - New `Ad group 2 - Cyclist Rack Copy` (`206495085241` / `Ad 834890720302`, `ENABLED`): `5` headlines (`Find NYC Bike Racks Fast`, `Lock Your Bike Near Any Block`, `36,800+ Free NYC Bike Racks`, `Free NYC Bike Parking App`, `Find NYC Bike Parking Racks`), same `5` descriptions, `15` clean images, and `4` YouTube videos.
+  - `23847787387` (`Bikes - Android ACi #2`, `PAUSED`, `PRESENCE_OR_INTEREST` untouched) / `Ad 808657324273`: mismatched Fruttify video `89089628849` (`fAmdDjuyMu0`) removed; `youtube_videos = [295830388065]`.
+- **Parked / Dropped Decisions (`2026-12-16`):**
+  - Account `EXPANDED_INVENTORY`, sensitive content labels, `Games` app-category exclusions (`MKT-P0-1/2`), and `23847787387` `PRESENCE_OR_INTEREST` geo setting left untouched per user instruction.
+  - `google-ads` API & BigQuery hide ACi placement metrics (`group_placement_view` rows in `9831047929` are from non-BikeSpot campaigns); no account-wide placements excluded.
+  - `MKT-P0-4` (SKAdNetwork check) dropped; user plans to migrate SKAN ownership to AppsFlyer in `P2.9`.
+
+### GA4 (`properties/507306449`)
+- **MCP Auth (`401`) Resolved:** Restarted stale `analytics-mcp` daemon (running since `Dec 14 08:20` prior to `Dec 15` `mcp_config.json` `GOOGLE_APPLICATION_CREDENTIALS` update); `list_key_events` verified live (`13` events returned).
+- **Key Events Cleanup (`MKT-P0-3`):** `delete_key_event` returned `403 The caller does not have permission` on `properties/507306449/keyEvents/12290419702` (`session_start`) because `github-play-deploy@bikespot-nyc.iam.gserviceaccount.com` holds `Viewer` role; requires GA4 `Editor` role (or manual UI toggle) to remove the `7` unused template Key Events.
