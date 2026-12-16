@@ -1,6 +1,6 @@
 # BikeSpotNYC ("NYC Bicycle Parking")
 
-Cross-platform Flutter mobile app (`com.visokolov.bikespotnyc`, `v1.2.0+14`) that helps New York City cyclists find public bicycle parking racks and corrals on an interactive map and launch turn-by-turn directions in one tap.
+Cross-platform Flutter mobile app (`com.visokolov.bikespotnyc`, `v1.2.0+15`) that helps New York City cyclists find public bicycle parking racks and corrals on an interactive map and launch turn-by-turn directions in one tap.
 
 ## Features
 
@@ -14,7 +14,7 @@ Cross-platform Flutter mobile app (`com.visokolov.bikespotnyc`, `v1.2.0+14`) tha
 ## Tech Stack & App Identity
 
 - **Application / Bundle ID:** `com.visokolov.bikespotnyc`
-- **Version:** `1.2.0+14` (`pubspec.yaml`)
+- **Version:** `1.2.0+15` (`pubspec.yaml`)
 - **Framework & SDK:** Flutter `>=3.47.7`, Dart `>=3.11.0 <4.0.0`
 - **Firebase Project:** `bikespot-nyc` (`firebase.json`)
 - **iOS Native Dependencies:** Swift Package Manager (`ios/Runner.xcodeproj`, deployment target `15.6`)
@@ -81,9 +81,12 @@ The automated test suite covers `25` unit, widget, and accessibility tests acros
 
 - **Gitflow:** Feature and fix branches (`feature/*`, `fix/*`) target `develop`; production releases promote `develop` to `master`.
 - **Android CI/CD ([.github/workflows/android_build.yml](./.github/workflows/android_build.yml)):**
-  - Pull requests and pushes to `master` touching `android/**`, `lib/**`, `.github/**`, or `pubspec.yaml` run `flutter pub get`, `flutter analyze`, `flutter test`, and build a signed release `.aab`.
+  - Pull requests and pushes to `master` touching `android/**`, `lib/**`, `.github/workflows/android_build.yml`, or `pubspec.yaml` run `flutter pub get`, `flutter analyze`, `flutter test`, and build a signed release `.aab`.
   - Pushes to `master` automatically publish the signed `.aab` (`status: completed`) to Google Play's `internal` testing track via `r0adkll/upload-google-play@v1`.
-- **iOS:** Built via Swift Package Manager (`Runner.xcodeproj` / `Runner.xcworkspace`) and uploaded to App Store Connect (`6753570808`) / TestFlight. See [docs/specs/ios-odm-linker.md](./docs/specs/ios-odm-linker.md) for Xcode linker and On-Device Measurement guardrails.
+- **iOS CI/CD ([.github/workflows/ios_build.yml](./.github/workflows/ios_build.yml)):**
+  - Built via Swift Package Manager (`Runner.xcodeproj` / `Runner.xcworkspace`) with `ITSAppUsesNonExemptEncryption = false` in `ios/Runner/Info.plist` for zero-click TestFlight distribution.
+  - Pull requests and pushes to `master` touching `ios/**`, `lib/**`, `.github/workflows/ios_build.yml`, or `pubspec.yaml` (plus manual `workflow_dispatch`) run `flutter analyze`, `flutter test`, activate `flutterfire_cli`, and build an unsigned release `.xcarchive` via `flutter build ipa --release --no-codesign`.
+  - Pushes to `master` (and `workflow_dispatch`) export and upload directly to App Store Connect (`6753570808`) / TestFlight via Xcode Cloud Signing (`ios/Runner/ExportOptions.plist`), using GitHub Secrets `GOOGLE_SERVICE_INFO_PLIST_BASE64`, `APP_STORE_CONNECT_API_KEY_P8`, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, and `API_KEYS_JSON_BASE64`. See [docs/specs/ios-odm-linker.md](./docs/specs/ios-odm-linker.md) for Xcode linker and On-Device Measurement guardrails.
 
 ## Further Documentation
 

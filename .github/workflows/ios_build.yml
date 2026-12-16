@@ -1,0 +1,118 @@
+name: Flutter iOS CI
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'ios/**'
+      - 'lib/**'
+      - '.github/workflows/ios_build.yml'
+      - 'pubspec.yaml'
+  pull_request:
+    branches:
+      - master
+    paths:
+      - 'ios/**'
+      - 'lib/**'
+      - '.github/workflows/ios_build.yml'
+      - 'pubspec.yaml'
+  workflow_dispatch:
+
+jobs:
+  build_ios:
+    name: Build and Upload iOS to TestFlight
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          cache: true
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        run: flutter analyze
+
+      - name: Run automated tests
+        run: flutter test
+
+      - name: Install FlutterFire CLI for Crashlytics symbol phase
+        run: |
+          dart pub global activate flutterfire_cli
+          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
+
+      - name: Decode Firebase iOS config
+        env:
+          GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: |
+          if [ -z "$GOOGLE_SERVICE_INFO_PLIST_BASE64" ]; then
+            echo "::error::Missing secret GOOGLE_SERVICE_INFO_PLIST_BASE64"
+            exit 1
+          fi
+          if [[ "$GOOGLE_SERVICE_INFO_PLIST_BASE64" == *"<?xml"* || "$GOOGLE_SERVICE_INFO_PLIST_BASE64" == *"<plist"* ]]; then
+            printf '%s\n' "$GOOGLE_SERVICE_INFO_PLIST_BASE64" > ios/Runner/GoogleService-Info.plist
+          else
+            printf '%s' "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | tr -d '\r\n[:space:]' | base64 --decode > ios/Runner/GoogleService-Info.plist
+          fi
+          plutil -lint ios/Runner/GoogleService-Info.plist
+
+      - name: Decode API keys
+        env:
+          API_KEYS_JSON_BASE64: ${{ secrets.API_KEYS_JSON_BASE64 }}
+        run: |
+          if [ -z "$API_KEYS_JSON_BASE64" ]; then
+            echo "::error::Missing secret API_KEYS_JSON_BASE64"
+            exit 1
+          fi
+          if [[ "$API_KEYS_JSON_BASE64" == \{* ]]; then
+            printf '%s\n' "$API_KEYS_JSON_BASE64" > "$RUNNER_TEMP/api_keys.json"
+          else
+            printf '%s' "$API_KEYS_JSON_BASE64" | tr -d '\r\n[:space:]' | base64 --decode > "$RUNNER_TEMP/api_keys.json"
+          fi
+
+      - name: Build unsigned iOS release archive
+        # Guardrail: never set FIREBASE_ANALYTICS_WITHOUT_ADID=true (strips GoogleAdsOnDeviceConversion).
+        run: |
+          xcodebuild -version
+          flutter build ipa --release --no-codesign \
+            --dart-define-from-file="$RUNNER_TEMP/api_keys.json"
+
+      - name: Export and upload to TestFlight (Cloud Signing)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          if [ -z "$APP_STORE_CONNECT_API_KEY_P8" ] || [ -z "$APP_STORE_CONNECT_KEY_ID" ] || [ -z "$APP_STORE_CONNECT_ISSUER_ID" ]; then
+            echo "::error::Missing one or more App Store Connect secrets (APP_STORE_CONNECT_API_KEY_P8, APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID)"
+            exit 1
+          fi
+          ASC_KEY_PATH="$RUNNER_TEMP/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
+          if [[ "$APP_STORE_CONNECT_API_KEY_P8" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$APP_STORE_CONNECT_API_KEY_P8" > "$ASC_KEY_PATH"
+          else
+            printf '%s' "$APP_STORE_CONNECT_API_KEY_P8" | tr -d '\r\n[:space:]' | base64 --decode > "$ASC_KEY_PATH"
+          fi
+          chmod 600 "$ASC_KEY_PATH"
+
+          xcodebuild -exportArchive \
+            -archivePath build/ios/archive/Runner.xcarchive \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist ios/Runner/ExportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" \
+            -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
+
+      - name: Clean up temporary secrets
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/AuthKey_"*.p8 "$RUNNER_TEMP/api_keys.json" ios/Runner/GoogleService-Info.plist

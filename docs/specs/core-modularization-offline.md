@@ -3,7 +3,7 @@
 - **Slug:** `core-modularization-offline`
 - **Roadmap IDs:** `DEV-P0-2` + `DEV-P0-3`
 - **Owner / Strategist:** `product-strategist`
-- **Status:** `Shipped in 1.2.0+14 (lib/blueprint.md removed; Android published to Play internal track via CI; iOS ready for Xcode archive / TestFlight upload)`
+- **Status:** `Shipped in 1.2.0+15 (lib/blueprint.md removed; Android Play internal & iOS TestFlight CI automated)`
 - **Target Module(s):** `lib/core/analytics/`, `lib/core/data/`, `lib/core/models/`, `lib/features/map/`, `lib/features/spot_details/`, `lib/main.dart`, `test/`
 
 ---

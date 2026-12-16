@@ -2,7 +2,7 @@
 
 ## 1. App Identity
 - **App Name:** BikeSpotNYC ("NYC Bicycle Parking")
-- **Framework & SDK:** Flutter `>=3.47.7`, Dart `>=3.11.0 <4.0.0` (`pubspec.yaml` version `1.2.0+14`)
+- **Framework & SDK:** Flutter `>=3.47.7`, Dart `>=3.11.0 <4.0.0` (`pubspec.yaml` version `1.2.0+15`)
 - **Bundle / Application ID:** `com.visokolov.bikespotnyc` (iOS & Android)
 - **Firebase Project:** `bikespot-nyc` (`firebase.json`)
 
@@ -49,4 +49,4 @@ Any feature adding user interactions must document new events and parameters in 
   git merge --no-ff feature/<slug> -m "Merge branch 'feature/<slug>' into develop"
   git push origin HEAD:develop
   ```
-- **CI Deploy Warning (`master`):** This repository's production branch is `master` (not `main`). Pushing changes touching `android/**`, `lib/**`, `.github/**`, or `pubspec.yaml` to `master` triggers `.github/workflows/android_build.yml`, which runs `flutter analyze` and `flutter test`, builds a signed `.aab`, and publishes (`status: completed`) to Google Play's `internal` track. Only promote code changes from `develop` to `master` when bumping `version` (`+N`) in `pubspec.yaml` for a release or when explicitly approved by the user.
+- **CI Deploy Warning (`master`):** This repository's production branch is `master` (not `main`). Pushing changes touching `android/**`, `lib/**`, `.github/workflows/android_build.yml`, or `pubspec.yaml` to `master` triggers `.github/workflows/android_build.yml` (`flutter analyze`, `flutter test`, signed `.aab` build, and `status: completed` publish to Google Play's `internal` track). Pushing changes touching `ios/**`, `lib/**`, `.github/workflows/ios_build.yml`, or `pubspec.yaml` to `master` triggers `.github/workflows/ios_build.yml` (`flutter analyze`, `flutter test`, Xcode archive, and Cloud-Signed TestFlight upload using `ios/Runner/ExportOptions.plist`). Only promote code changes from `develop` to `master` when bumping `version` (`+N`) in `pubspec.yaml` for a release or when explicitly approved by the user.
