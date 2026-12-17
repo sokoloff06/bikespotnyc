@@ -1,10 +1,10 @@
 {
   "appId": "6753570808",
-  "versionString": "1.2.0",
-  "buildId": "f8e7c0c6-3785-493d-a80d-adc1f0e66370",
-  "buildVersion": "15",
+  "versionString": "1.3.0",
+  "buildId": "",
+  "buildVersion": "17",
   "releaseType": "AFTER_APPROVAL",
   "locale": "en-US",
-  "whatsNew": "Thanks for riding with BikeSpot NYC! Here's what's new:\n\n- Loads instantly, even offline: all 36,800+ NYC bike racks and corrals now live right on your phone, so the map opens right away—even with zero bars outside the subway. New DOT racks still update quietly in the background.\n- Easier to read curb-side: sharper dark-mode contrast, clearer buttons, and smoother large-text support.\n\nSafe rides out there!",
-  "reviewNotes": "No sign-in or account required. Open the interactive NYC map, tap any bicycle rack marker (or zoom into a cluster) to view rack details and reference photo, and tap Navigate to launch turn-by-turn directions."
+  "whatsNew": "Thanks for riding with BikeSpot NYC! Here's what's new:\n\n- Spot street corrals fast: all 837 NYC Bike Corrals now stand out in green, with quick top filters for All spots, Bike Corrals, or Sidewalk Racks.\n- Smoother curb-side map controls: double-tap and one-thumb zoom, two-finger map rotation, handy +/- zoom buttons, and roomier pin tap targets.\n- Easy to share: send BikeSpot to a fellow NYC rider on iPhone or Android.\n\nSafe rides out there!",
+  "reviewNotes": "No sign-in or account required. Open the interactive NYC map, use the top filter pills (All, Bike Corrals, Sidewalk Racks) or +/- zoom controls, tap any bicycle rack or green corral marker to view details and reference photo, and tap Navigate to launch turn-by-turn directions."
 }
