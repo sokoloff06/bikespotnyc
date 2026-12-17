@@ -202,7 +202,7 @@ class PlaySyncTest(unittest.TestCase):
 
             client = _MockPlayClient(
                 {
-                    ("GET", "/edits/e1/images/en-US/phoneScreenshots"): (
+                    ("GET", "/edits/e1/listings/en-US/phoneScreenshots"): (
                         200,
                         {"images": [{"sha256": sha1}, {"sha256": sha2}]},
                     )
@@ -223,7 +223,7 @@ class PlaySyncTest(unittest.TestCase):
 
             client = _MockPlayClient(
                 {
-                    ("GET", "/edits/e1/images/en-US/phoneScreenshots"): (
+                    ("GET", "/edits/e1/listings/en-US/phoneScreenshots"): (
                         200,
                         {"images": [{"sha256": "old-hash"}]},
                     )
@@ -233,6 +233,10 @@ class PlaySyncTest(unittest.TestCase):
                 client, root, {"screenshotsDir": "shots"}, "e1", "en-US"
             )
             self.assertEqual([c["method"] for c in client.calls], ["GET", "DELETE", "POST", "POST"])
+            # Android Publisher v3 discovery: edits.images.{list,deleteall,upload} live at
+            # /edits/{editId}/listings/{language}/{imageType} (no /images/ segment).
+            for call in client.calls:
+                self.assertEqual(call["path"], "/edits/e1/listings/en-US/phoneScreenshots")
             for post_call in client.calls[2:]:
                 self.assertTrue(post_call["upload"])
                 self.assertEqual(post_call["params"], {"uploadType": "media"})
