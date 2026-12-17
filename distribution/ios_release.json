@@ -5,6 +5,6 @@
   "buildVersion": "15",
   "releaseType": "AFTER_APPROVAL",
   "locale": "en-US",
-  "whatsNew": "- Instant offline-first startup: all 36,800+ NYC DOT bike racks and corrals load immediately on launch—even underground or in Airplane Mode—with silent background updates.\n- Improved accessibility and dark-mode contrast across the map location button, rack details, and Dynamic Type text scaling.\n- Fixed analytics tap tracking and iOS conversion measurement linkage.",
+  "whatsNew": "Thanks for riding with BikeSpot NYC! Here's what's new:\n\n- Loads instantly, even offline: all 36,800+ NYC bike racks and corrals now live right on your phone, so the map opens right away—even with zero bars outside the subway. New DOT racks still update quietly in the background.\n- Easier to read curb-side: sharper dark-mode contrast, clearer buttons, and smoother large-text support.\n\nSafe rides out there!",
   "reviewNotes": "No sign-in or account required. Open the interactive NYC map, tap any bicycle rack marker (or zoom into a cluster) to view rack details and reference photo, and tap Navigate to launch turn-by-turn directions."
 }
