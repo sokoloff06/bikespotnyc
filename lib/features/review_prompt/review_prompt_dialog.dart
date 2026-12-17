@@ -283,10 +283,14 @@ class ReviewPromptDialog extends StatelessWidget {
         : const Color(0xFF1C1C1E);
     final accentColor = isDark
         ? const Color(0xFF8CC4FF)
-        : cupertinoTheme.primaryColor;
+        : const Color(0xFF0056B3);
     final subtleActionColor = isDark
         ? const Color(0xFFD1D1D6)
         : const Color(0xFF3A3A3C);
+    final filledFocusColor = isDark
+        ? CupertinoColors.white
+        : const Color(0xFF002B5B);
+    final subtleFocusColor = accentColor;
 
     final titleStyle = cupertinoTheme.textTheme.navTitleTextStyle.copyWith(
       fontSize: 18,
@@ -334,14 +338,17 @@ class ReviewPromptDialog extends StatelessWidget {
                         Text(
                           dialogBody,
                           style: bodyStyle,
-                          textAlign: TextAlign.center,
+                          textAlign: TextAlign.start,
                         ),
                         const SizedBox(height: 20),
                         CupertinoButton.filled(
-                          color: isDark ? const Color(0xFF8CC4FF) : null,
+                          color: isDark
+                              ? const Color(0xFF8CC4FF)
+                              : const Color(0xFF0056B3),
                           foregroundColor: isDark
                               ? const Color(0xFF002B5B)
-                              : null,
+                              : CupertinoColors.white,
+                          focusColor: filledFocusColor,
                           minimumSize: const Size(double.infinity, 44),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
@@ -362,6 +369,8 @@ class ReviewPromptDialog extends StatelessWidget {
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: CupertinoButton(
+                              borderRadius: BorderRadius.circular(10),
+                              focusColor: subtleFocusColor,
                               minimumSize: const Size(double.infinity, 44),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
@@ -390,6 +399,7 @@ class ReviewPromptDialog extends StatelessWidget {
                         ),
                         const SizedBox(height: 8),
                         CupertinoButton(
+                          focusColor: subtleFocusColor,
                           minimumSize: const Size(double.infinity, 44),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
@@ -411,6 +421,7 @@ class ReviewPromptDialog extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         CupertinoButton(
+                          focusColor: subtleFocusColor,
                           minimumSize: const Size(double.infinity, 44),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 16,
@@ -452,6 +463,11 @@ class ReviewPromptDialog extends StatelessWidget {
     );
     const buttonPadding = EdgeInsets.symmetric(horizontal: 16, vertical: 12);
     const buttonMinSize = Size(double.infinity, 48);
+    final focusedBorderSide = BorderSide(
+      color: colorScheme.onSurface,
+      width: 2.5,
+      strokeAlign: BorderSide.strokeAlignOutside,
+    );
 
     return SafeArea(
       child: Dialog(
@@ -460,6 +476,7 @@ class ReviewPromptDialog extends StatelessWidget {
           scopesRoute: true,
           explicitChildNodes: true,
           namesRoute: true,
+          role: SemanticsRole.dialog,
           label: dialogTitle,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400),
@@ -478,82 +495,127 @@ class ReviewPromptDialog extends StatelessWidget {
                       textAlign: TextAlign.center,
                     ),
                   ),
-                const SizedBox(height: 12),
-                Text(
-                  dialogBody,
-                  style: bodyStyle,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 20),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    minimumSize: buttonMinSize,
-                    padding: buttonPadding,
+                  const SizedBox(height: 12),
+                  Text(
+                    dialogBody,
+                    style: bodyStyle,
+                    textAlign: TextAlign.start,
                   ),
-                  onPressed: () => _dispatchAction(
-                    context,
-                    ReviewPromptAction.rate,
-                    _performRate,
-                  ),
-                  child: Text(rateLabel, textAlign: TextAlign.center),
-                ),
-                const SizedBox(height: 10),
-                Builder(
-                  builder: (buttonContext) => OutlinedButton(
-                    style: OutlinedButton.styleFrom(
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
                       minimumSize: buttonMinSize,
                       padding: buttonPadding,
+                    ).copyWith(
+                      side: WidgetStateProperty.resolveWith<BorderSide?>((
+                        states,
+                      ) {
+                        if (states.contains(WidgetState.focused)) {
+                          return focusedBorderSide;
+                        }
+                        return null;
+                      }),
                     ),
-                    onPressed: () {
-                      final origin = _resolveShareOrigin(buttonContext);
-                      _dispatchAction(
-                        context,
-                        ReviewPromptAction.share,
-                        () => _performShare(origin),
-                      );
-                    },
+                    onPressed: () => _dispatchAction(
+                      context,
+                      ReviewPromptAction.rate,
+                      _performRate,
+                    ),
+                    child: Text(rateLabel, textAlign: TextAlign.center),
+                  ),
+                  const SizedBox(height: 10),
+                  Builder(
+                    builder: (buttonContext) => OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: buttonMinSize,
+                        padding: buttonPadding,
+                      ).copyWith(
+                        side: WidgetStateProperty.resolveWith<BorderSide?>((
+                          states,
+                        ) {
+                          if (states.contains(WidgetState.focused)) {
+                            return BorderSide(
+                              color: colorScheme.onSurface,
+                              width: 2.5,
+                            );
+                          }
+                          return BorderSide(color: colorScheme.outline);
+                        }),
+                      ),
+                      onPressed: () {
+                        final origin = _resolveShareOrigin(buttonContext);
+                        _dispatchAction(
+                          context,
+                          ReviewPromptAction.share,
+                          () => _performShare(origin),
+                        );
+                      },
+                      child: const Text(
+                        'Share with a Cyclist',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: buttonMinSize,
+                      padding: buttonPadding,
+                    ).copyWith(
+                      side: WidgetStateProperty.resolveWith<BorderSide?>((
+                        states,
+                      ) {
+                        if (states.contains(WidgetState.focused)) {
+                          return BorderSide(
+                            color: colorScheme.onSurface,
+                            width: 2.5,
+                          );
+                        }
+                        return null;
+                      }),
+                    ),
+                    onPressed: () => _dispatchAction(
+                      context,
+                      ReviewPromptAction.dismiss,
+                      _performNotNow,
+                    ),
+                    child: const Text('Not now', textAlign: TextAlign.center),
+                  ),
+                  const SizedBox(height: 4),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: buttonMinSize,
+                      padding: buttonPadding,
+                      foregroundColor: colorScheme.onSurfaceVariant,
+                    ).copyWith(
+                      side: WidgetStateProperty.resolveWith<BorderSide?>((
+                        states,
+                      ) {
+                        if (states.contains(WidgetState.focused)) {
+                          return BorderSide(
+                            color: colorScheme.onSurface,
+                            width: 2.5,
+                          );
+                        }
+                        return null;
+                      }),
+                    ),
+                    onPressed: () => _dispatchAction(
+                      context,
+                      ReviewPromptAction.optOut,
+                      _performOptOut,
+                    ),
                     child: const Text(
-                      'Share with a Cyclist',
+                      "Don't ask again",
                       textAlign: TextAlign.center,
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    minimumSize: buttonMinSize,
-                    padding: buttonPadding,
-                  ),
-                  onPressed: () => _dispatchAction(
-                    context,
-                    ReviewPromptAction.dismiss,
-                    _performNotNow,
-                  ),
-                  child: const Text('Not now', textAlign: TextAlign.center),
-                ),
-                const SizedBox(height: 4),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    minimumSize: buttonMinSize,
-                    padding: buttonPadding,
-                    foregroundColor: colorScheme.onSurfaceVariant,
-                  ),
-                  onPressed: () => _dispatchAction(
-                    context,
-                    ReviewPromptAction.optOut,
-                    _performOptOut,
-                  ),
-                  child: const Text(
-                    "Don't ask again",
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
     );
   }
 }
@@ -594,12 +656,14 @@ class _AdaptiveDialogScrollViewState extends State<_AdaptiveDialogScrollView> {
     if (widget.isIOS) {
       return CupertinoScrollbar(
         controller: _scrollController,
+        thumbVisibility: true,
         child: scrollable,
       );
     }
 
     return Scrollbar(
       controller: _scrollController,
+      thumbVisibility: true,
       child: scrollable,
     );
   }

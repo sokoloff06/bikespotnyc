@@ -23,6 +23,7 @@ class ReviewPromptObserver extends NavigatorObserver
   final AnalyticsService _analytics;
   final GlobalKey<NavigatorState> _navigatorKey;
   final ReviewPromptPresenter _dialogPresenter;
+  final List<Route<dynamic>> _routeStack = <Route<dynamic>>[];
 
   /// Creates a [ReviewPromptObserver].
   ReviewPromptObserver({
@@ -35,6 +36,43 @@ class ReviewPromptObserver extends NavigatorObserver
        _navigatorKey = navigatorKey,
        _dialogPresenter = dialogPresenter ?? ReviewPromptDialog.show;
 
+  /// Whether a modal [PopupRoute] is currently active on the observed navigator.
+  bool get hasActivePopupRoute =>
+      _routeStack.any((route) => route is PopupRoute);
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _routeStack.add(route);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _routeStack.remove(route);
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _routeStack.remove(route);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (oldRoute != null) {
+      final index = _routeStack.indexOf(oldRoute);
+      if (index != -1) {
+        if (newRoute != null) {
+          _routeStack[index] = newRoute;
+        } else {
+          _routeStack.removeAt(index);
+        }
+        return;
+      }
+    }
+    if (newRoute != null) {
+      _routeStack.add(newRoute);
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
@@ -46,7 +84,7 @@ class ReviewPromptObserver extends NavigatorObserver
   ///
   /// Returns `true` when the prompt was presented.
   Future<bool> maybeShowPrompt() async {
-    if (!_service.tryBeginPromptPresentation()) {
+    if (hasActivePopupRoute || !_service.tryBeginPromptPresentation()) {
       return false;
     }
 
@@ -54,7 +92,7 @@ class ReviewPromptObserver extends NavigatorObserver
       final eligibility = await _service.evaluateEligibility(
         ignoreActiveLock: true,
       );
-      if (!eligibility.shouldShow) {
+      if (!eligibility.shouldShow || hasActivePopupRoute) {
         return false;
       }
 

@@ -11,10 +11,29 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+List<SemanticsNode> _collectSemanticsNodes(SemanticsNode startNode) {
+  var root = startNode;
+  while (root.parent != null) {
+    root = root.parent!;
+  }
+  final nodes = <SemanticsNode>[];
+  void visit(SemanticsNode node) {
+    nodes.add(node);
+    node.visitChildren((child) {
+      visit(child);
+      return true;
+    });
+  }
+
+  visit(root);
+  return nodes;
+}
 
 class _LoggedEvent {
   final String name;
@@ -630,14 +649,95 @@ void main() {
         debugDefaultTargetPlatformOverride = null;
       }
     });
+
+    testWidgets('ReviewPromptObserver skips presentation when another PopupRoute is active', (
+      WidgetTester tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final navKey = GlobalKey<NavigatorState>();
+      final observer = ReviewPromptObserver(
+        service: reviewPromptService,
+        analytics: analyticsService,
+        navigatorKey: navKey,
+      );
+      try {
+        await analyticsService.logNavigationStarted(testSpot);
+        await analyticsService.logNavigationStarted(testSpot);
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            navigatorKey: navKey,
+            navigatorObservers: <NavigatorObserver>[observer],
+            theme: MyApp.buildCupertinoTheme(Brightness.light),
+            home: Builder(
+              builder: (context) => CupertinoPageScaffold(
+                child: Center(
+                  child: CupertinoButton.filled(
+                    onPressed: () {
+                      showCupertinoModalPopup<void>(
+                        context: context,
+                        builder: (sheetContext) => CupertinoActionSheet(
+                          title: const Text('Open in Maps'),
+                          cancelButton: CupertinoActionSheetAction(
+                            onPressed: () => Navigator.pop(sheetContext),
+                            child: const Text('Cancel'),
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('Maps'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        WidgetsBinding.instance.addObserver(observer);
+        addTearDown(() => WidgetsBinding.instance.removeObserver(observer));
+
+        // Open existing modal sheet (PopupRoute) before resume.
+        await tester.tap(find.text('Maps'));
+        await tester.pumpAndSettle();
+        expect(observer.hasActivePopupRoute, isTrue);
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ReviewPromptDialog), findsNothing);
+        expect(
+          analyticsSink.events.where((e) => e.name == 'review_prompt_shown'),
+          isEmpty,
+        );
+
+        // Dismiss existing modal sheet, then resume shows ReviewPromptDialog.
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(observer.hasActivePopupRoute, isFalse);
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ReviewPromptDialog), findsOneWidget);
+        expect(
+          analyticsSink.events.where((e) => e.name == 'review_prompt_shown'),
+          hasLength(1),
+        );
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
   });
 
   group('ReviewPromptDialog accessibility and responsive layout', () {
-    testWidgets('meets Android guidelines and text contrast via modal show() in light and dark themes', (
+    testWidgets('meets Android guidelines, dialog semantics, Tab/Escape focus restore, and text contrast via modal show()', (
       WidgetTester tester,
     ) async {
       final semanticsHandle = tester.ensureSemantics();
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final triggerFocusNode = FocusNode();
+      addTearDown(triggerFocusNode.dispose);
       try {
         for (final brightness in <Brightness>[
           Brightness.light,
@@ -646,6 +746,268 @@ void main() {
           await tester.pumpWidget(
             MaterialApp(
               theme: MyApp.buildMaterialTheme(brightness),
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: Center(
+                    child: ElevatedButton(
+                      focusNode: triggerFocusNode,
+                      onPressed: () {
+                        ReviewPromptDialog.show(
+                          context,
+                          reviewPromptService,
+                          analyticsService,
+                          variant: ReviewPromptService.after2NavsVariant,
+                          navCount: 2,
+                        );
+                      },
+                      child: const Text('Open'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          triggerFocusNode.requestFocus();
+          await tester.pump();
+          expect(triggerFocusNode.hasFocus, isTrue);
+
+          await tester.tap(find.text('Open'));
+          await tester.pumpAndSettle();
+
+          final titleSemantics = tester.getSemantics(
+            find.text(ReviewPromptDialog.dialogTitle),
+          );
+          expect(titleSemantics.flagsCollection.isHeader, isTrue);
+
+          final activeNodes = _collectSemanticsNodes(
+            tester.getSemantics(find.byType(ReviewPromptDialog)),
+          );
+          expect(
+            activeNodes.any(
+              (node) =>
+                  node.role == SemanticsRole.dialog &&
+                  node.flagsCollection.scopesRoute &&
+                  node.flagsCollection.namesRoute &&
+                  node.label.contains(ReviewPromptDialog.dialogTitle),
+            ),
+            isTrue,
+            reason: 'Active modal must expose dialog role and route semantics',
+          );
+          expect(
+            activeNodes.any((node) => node.label == 'Open'),
+            isFalse,
+            reason: 'Background Open button must be excluded by modal barrier',
+          );
+
+          final expectedLabels = <String>[
+            'Rate on Google Play',
+            'Share with a Cyclist',
+            'Not now',
+            "Don't ask again",
+          ];
+          for (final label in expectedLabels) {
+            expect(
+              tester.getSemantics(find.text(label)).flagsCollection.isButton,
+              isTrue,
+              reason: 'Action "$label" must expose button semantics',
+            );
+          }
+
+          // Verify Tab traversal reaches all 4 action buttons.
+          final visitedLabels = <String>{};
+          for (var i = 0; i < 6; i++) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pump();
+            final focusedContext = FocusManager.instance.primaryFocus?.context;
+            if (focusedContext != null) {
+              for (final label in expectedLabels) {
+                final textWidget = tester.widget<Text>(find.text(label));
+                final textElement = find.text(label).evaluate().first;
+                var isAncestor = false;
+                textElement.visitAncestorElements((ancestor) {
+                  if (ancestor == focusedContext) {
+                    isAncestor = true;
+                    return false;
+                  }
+                  return true;
+                });
+                if (isAncestor || focusedContext.widget == textWidget) {
+                  visitedLabels.add(label);
+                }
+              }
+            }
+          }
+          expect(visitedLabels, containsAll(expectedLabels));
+
+          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(textContrastGuideline));
+
+          // Escape dismisses the modal dialog cleanly and restores focus.
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(find.byType(ReviewPromptDialog), findsNothing);
+          expect(triggerFocusNode.hasFocus, isTrue);
+        }
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+        semanticsHandle.dispose();
+      }
+    });
+
+    testWidgets('meets iOS guidelines, dialog semantics, Tab/Escape focus restore, and text contrast via modal show()', (
+      WidgetTester tester,
+    ) async {
+      final semanticsHandle = tester.ensureSemantics();
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final triggerFocusNode = FocusNode();
+      addTearDown(triggerFocusNode.dispose);
+      try {
+        for (final brightness in <Brightness>[
+          Brightness.light,
+          Brightness.dark,
+        ]) {
+          tester.platformDispatcher.platformBrightnessTestValue = brightness;
+          addTearDown(
+            tester.platformDispatcher.clearPlatformBrightnessTestValue,
+          );
+
+          await tester.pumpWidget(
+            CupertinoApp(
+              theme: MyApp.buildCupertinoTheme(),
+              home: Builder(
+                builder: (context) => CupertinoPageScaffold(
+                  child: Center(
+                    child: CupertinoButton.filled(
+                      focusNode: triggerFocusNode,
+                      onPressed: () {
+                        ReviewPromptDialog.show(
+                          context,
+                          reviewPromptService,
+                          analyticsService,
+                          variant: ReviewPromptService.after2NavsVariant,
+                          navCount: 2,
+                        );
+                      },
+                      child: const Text('Open'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          triggerFocusNode.requestFocus();
+          await tester.pump();
+          expect(triggerFocusNode.hasFocus, isTrue);
+
+          await tester.tap(find.text('Open'));
+          await tester.pumpAndSettle();
+
+          final titleSemantics = tester.getSemantics(
+            find.text(ReviewPromptDialog.dialogTitle),
+          );
+          expect(titleSemantics.flagsCollection.isHeader, isTrue);
+
+          final activeNodes = _collectSemanticsNodes(
+            tester.getSemantics(find.byType(ReviewPromptDialog)),
+          );
+          expect(
+            activeNodes.any(
+              (node) =>
+                  node.role == SemanticsRole.dialog &&
+                  node.flagsCollection.scopesRoute &&
+                  node.flagsCollection.namesRoute &&
+                  node.label.contains(ReviewPromptDialog.dialogTitle),
+            ),
+            isTrue,
+            reason: 'Cupertino modal must expose dialog role and route semantics',
+          );
+          expect(
+            activeNodes.any((node) => node.label == 'Open'),
+            isFalse,
+            reason: 'Background Open button must be excluded by modal barrier',
+          );
+
+          final expectedLabels = <String>[
+            'Rate on App Store',
+            'Share with a Cyclist',
+            'Not now',
+            "Don't ask again",
+          ];
+          for (final label in expectedLabels) {
+            expect(
+              tester.getSemantics(find.text(label)).flagsCollection.isButton,
+              isTrue,
+              reason: 'Action "$label" must expose button semantics',
+            );
+          }
+
+          // Verify Tab traversal reaches all 4 action buttons.
+          final visitedLabels = <String>{};
+          for (var i = 0; i < 6; i++) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pump();
+            final focusedContext = FocusManager.instance.primaryFocus?.context;
+            if (focusedContext != null) {
+              for (final label in expectedLabels) {
+                final textElement = find.text(label).evaluate().first;
+                var isAncestor = false;
+                textElement.visitAncestorElements((ancestor) {
+                  if (ancestor == focusedContext) {
+                    isAncestor = true;
+                    return false;
+                  }
+                  return true;
+                });
+                if (isAncestor) {
+                  visitedLabels.add(label);
+                }
+              }
+            }
+          }
+          expect(visitedLabels, containsAll(expectedLabels));
+
+          await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          await expectLater(tester, meetsGuideline(textContrastGuideline));
+
+          // Escape dismisses Cupertino modal cleanly and restores focus.
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(find.byType(ReviewPromptDialog), findsNothing);
+          expect(triggerFocusNode.hasFocus, isTrue);
+        }
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+        semanticsHandle.dispose();
+      }
+    });
+
+    testWidgets('renders without overflow, shows Scrollbar, and scrolls to all actions at 2.0x text scale on 320x480 Android (light & dark)', (
+      WidgetTester tester,
+    ) async {
+      final semanticsHandle = tester.ensureSemantics();
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      tester.view.physicalSize = const Size(320, 480);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 16);
+      try {
+        for (final brightness in <Brightness>[
+          Brightness.light,
+          Brightness.dark,
+        ]) {
+          SharedPreferences.setMockInitialValues(<String, Object>{});
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: MyApp.buildMaterialTheme(brightness),
+              builder: (context, child) {
+                final data = MediaQuery.of(context).copyWith(
+                  textScaler: const TextScaler.linear(2.0),
+                );
+                return MediaQuery(data: data, child: child!);
+              },
               home: Builder(
                 builder: (context) => Scaffold(
                   body: Center(
@@ -670,10 +1032,9 @@ void main() {
           await tester.tap(find.text('Open'));
           await tester.pumpAndSettle();
 
-          final titleSemantics = tester.getSemantics(
-            find.text(ReviewPromptDialog.dialogTitle),
-          );
-          expect(titleSemantics.flagsCollection.isHeader, isTrue);
+          expect(tester.takeException(), isNull);
+          expect(find.byType(Scrollbar), findsOneWidget);
+          expect(find.text('Support BikeSpot NYC'), findsOneWidget);
 
           for (final label in <String>[
             'Rate on Google Play',
@@ -681,38 +1042,44 @@ void main() {
             'Not now',
             "Don't ask again",
           ]) {
-            expect(
-              tester.getSemantics(find.text(label)).flagsCollection.isButton,
-              isTrue,
-              reason: 'Action "$label" must expose button semantics',
-            );
+            await tester.ensureVisible(find.text(label));
+            await tester.pumpAndSettle();
+            expect(find.text(label), findsOneWidget);
           }
 
           await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
           await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
           await expectLater(tester, meetsGuideline(textContrastGuideline));
 
-          // Escape dismisses the modal dialog cleanly and restores focus.
-          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.ensureVisible(find.text("Don't ask again"));
           await tester.pumpAndSettle();
+          await tester.tap(find.text("Don't ask again"));
+          await tester.pumpAndSettle();
+
           expect(find.byType(ReviewPromptDialog), findsNothing);
+          expect(await reviewPromptService.shouldShowPrompt(), isFalse);
         }
       } finally {
+        tester.view.reset();
         debugDefaultTargetPlatformOverride = null;
         semanticsHandle.dispose();
       }
     });
 
-    testWidgets('meets iOS guidelines and text contrast via modal show() in light and system dark themes', (
+    testWidgets('renders without overflow, shows CupertinoScrollbar, and scrolls to all actions at 2.0x text scale on 320x480 iOS (light & dark)', (
       WidgetTester tester,
     ) async {
       final semanticsHandle = tester.ensureSemantics();
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      tester.view.physicalSize = const Size(320, 480);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.viewPadding = const FakeViewPadding(top: 44, bottom: 34);
       try {
         for (final brightness in <Brightness>[
           Brightness.light,
           Brightness.dark,
         ]) {
+          SharedPreferences.setMockInitialValues(<String, Object>{});
           tester.platformDispatcher.platformBrightnessTestValue = brightness;
           addTearDown(
             tester.platformDispatcher.clearPlatformBrightnessTestValue,
@@ -721,6 +1088,12 @@ void main() {
           await tester.pumpWidget(
             CupertinoApp(
               theme: MyApp.buildCupertinoTheme(),
+              builder: (context, child) {
+                final data = MediaQuery.of(context).copyWith(
+                  textScaler: const TextScaler.linear(2.0),
+                );
+                return MediaQuery(data: data, child: child!);
+              },
               home: Builder(
                 builder: (context) => CupertinoPageScaffold(
                   child: Center(
@@ -745,10 +1118,9 @@ void main() {
           await tester.tap(find.text('Open'));
           await tester.pumpAndSettle();
 
-          final titleSemantics = tester.getSemantics(
-            find.text(ReviewPromptDialog.dialogTitle),
-          );
-          expect(titleSemantics.flagsCollection.isHeader, isTrue);
+          expect(tester.takeException(), isNull);
+          expect(find.byType(CupertinoScrollbar), findsOneWidget);
+          expect(find.text('Support BikeSpot NYC'), findsOneWidget);
 
           for (final label in <String>[
             'Rate on App Store',
@@ -756,152 +1128,23 @@ void main() {
             'Not now',
             "Don't ask again",
           ]) {
-            expect(
-              tester.getSemantics(find.text(label)).flagsCollection.isButton,
-              isTrue,
-              reason: 'Action "$label" must expose button semantics',
-            );
+            await tester.ensureVisible(find.text(label));
+            await tester.pumpAndSettle();
+            expect(find.text(label), findsOneWidget);
           }
 
           await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
           await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
           await expectLater(tester, meetsGuideline(textContrastGuideline));
 
-          await tester.tap(find.text('Not now'));
+          await tester.ensureVisible(find.text("Don't ask again"));
           await tester.pumpAndSettle();
+          await tester.tap(find.text("Don't ask again"));
+          await tester.pumpAndSettle();
+
           expect(find.byType(ReviewPromptDialog), findsNothing);
+          expect(await reviewPromptService.shouldShowPrompt(), isFalse);
         }
-      } finally {
-        debugDefaultTargetPlatformOverride = null;
-        semanticsHandle.dispose();
-      }
-    });
-
-    testWidgets('renders without overflow and scrolls to all actions at 2.0x text scale on 320x480 Android', (
-      WidgetTester tester,
-    ) async {
-      final semanticsHandle = tester.ensureSemantics();
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      tester.view.physicalSize = const Size(320, 480);
-      tester.view.devicePixelRatio = 1.0;
-      tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 16);
-      try {
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: MyApp.buildMaterialTheme(Brightness.dark),
-            builder: (context, child) {
-              final data = MediaQuery.of(context).copyWith(
-                textScaler: const TextScaler.linear(2.0),
-              );
-              return MediaQuery(data: data, child: child!);
-            },
-            home: Builder(
-              builder: (context) => Scaffold(
-                body: Center(
-                  child: ElevatedButton(
-                    onPressed: () {
-                      ReviewPromptDialog.show(
-                        context,
-                        reviewPromptService,
-                        analyticsService,
-                        variant: ReviewPromptService.after2NavsVariant,
-                        navCount: 2,
-                      );
-                    },
-                    child: const Text('Open'),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-
-        await tester.tap(find.text('Open'));
-        await tester.pumpAndSettle();
-
-        expect(tester.takeException(), isNull);
-        expect(find.text('Support BikeSpot NYC'), findsOneWidget);
-        expect(find.text('Rate on Google Play'), findsOneWidget);
-        expect(find.text('Share with a Cyclist'), findsOneWidget);
-        expect(find.text('Not now'), findsOneWidget);
-        expect(find.text("Don't ask again"), findsOneWidget);
-
-        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-
-        await tester.ensureVisible(find.text("Don't ask again"));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text("Don't ask again"));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(ReviewPromptDialog), findsNothing);
-        expect(await reviewPromptService.shouldShowPrompt(), isFalse);
-      } finally {
-        tester.view.reset();
-        debugDefaultTargetPlatformOverride = null;
-        semanticsHandle.dispose();
-      }
-    });
-
-    testWidgets('renders without overflow and scrolls to all actions at 2.0x text scale on 320x480 iOS', (
-      WidgetTester tester,
-    ) async {
-      final semanticsHandle = tester.ensureSemantics();
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      tester.view.physicalSize = const Size(320, 480);
-      tester.view.devicePixelRatio = 1.0;
-      tester.view.viewPadding = const FakeViewPadding(top: 44, bottom: 34);
-      try {
-        await tester.pumpWidget(
-          CupertinoApp(
-            theme: MyApp.buildCupertinoTheme(Brightness.dark),
-            builder: (context, child) {
-              final data = MediaQuery.of(context).copyWith(
-                textScaler: const TextScaler.linear(2.0),
-              );
-              return MediaQuery(data: data, child: child!);
-            },
-            home: Builder(
-              builder: (context) => CupertinoPageScaffold(
-                child: Center(
-                  child: CupertinoButton.filled(
-                    onPressed: () {
-                      ReviewPromptDialog.show(
-                        context,
-                        reviewPromptService,
-                        analyticsService,
-                        variant: ReviewPromptService.after2NavsVariant,
-                        navCount: 2,
-                      );
-                    },
-                    child: const Text('Open'),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-
-        await tester.tap(find.text('Open'));
-        await tester.pumpAndSettle();
-
-        expect(tester.takeException(), isNull);
-        expect(find.text('Support BikeSpot NYC'), findsOneWidget);
-        expect(find.text('Rate on App Store'), findsOneWidget);
-        expect(find.text('Share with a Cyclist'), findsOneWidget);
-        expect(find.text('Not now'), findsOneWidget);
-        expect(find.text("Don't ask again"), findsOneWidget);
-
-        await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
-        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-
-        await tester.ensureVisible(find.text("Don't ask again"));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text("Don't ask again"));
-        await tester.pumpAndSettle();
-
-        expect(find.byType(ReviewPromptDialog), findsNothing);
-        expect(await reviewPromptService.shouldShowPrompt(), isFalse);
       } finally {
         tester.view.reset();
         debugDefaultTargetPlatformOverride = null;
