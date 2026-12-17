@@ -108,6 +108,16 @@ jobs:
       - name: Checkout release notes
         uses: actions/checkout@v4
 
+      - name: Extract releaseName from pubspec.yaml
+        id: pubspec_version
+        run: |
+          RELEASE_NAME=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml | head -n 1)
+          if [ -z "$RELEASE_NAME" ]; then
+            echo "::error::Could not parse version from pubspec.yaml"
+            exit 1
+          fi
+          echo "release_name=$RELEASE_NAME" >> "$GITHUB_OUTPUT"
+
       - name: Download Artifact
         uses: actions/download-artifact@v4
         with:
@@ -122,5 +132,5 @@ jobs:
           releaseFiles: app/build/outputs/bundle/release/*.aab
           track: ${{ github.event.inputs.track || 'internal' }} # Use 'production', 'beta', or 'alpha' for other tracks
           status: completed
-          releaseName: 1.2.0
+          releaseName: ${{ steps.pubspec_version.outputs.release_name }}
           whatsNewDirectory: distribution/whatsnew

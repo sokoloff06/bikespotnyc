@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -308,8 +309,27 @@ def _resolve_and_attach_build(
     build_version: str,
     build_overridden: bool,
 ) -> str:
-    build_id = configured_build_id
-    if build_overridden or not build_id:
+    build_id = "" if build_overridden else configured_build_id
+    build_attrs: dict[str, Any] = {}
+
+    if build_id:
+        b_status, build_resp = client.request(
+            "GET", f"/builds/{build_id}", allow_statuses=(404,)
+        )
+        if b_status == 200 and isinstance(build_resp.get("data"), dict):
+            build_attrs = build_resp["data"].get("attributes") or {}
+            if str(build_attrs.get("version") or "") != str(build_version):
+                print(
+                    f"::notice::Ignoring stale configured buildId {build_id} "
+                    f"(version={build_attrs.get('version')} != {build_version})"
+                )
+                build_id = ""
+                build_attrs = {}
+        else:
+            print(f"::notice::Configured buildId {build_id} not found (HTTP {b_status}); resolving by build version {build_version}")
+            build_id = ""
+
+    if not build_id:
         _, builds_resp = client.request(
             "GET",
             "/builds",
@@ -325,9 +345,8 @@ def _resolve_and_attach_build(
             print(f"::error::No VALID build found for app={app_id} version={build_version}")
             sys.exit(1)
         build_id = builds[0]["id"]
+        build_attrs = builds[0].get("attributes") or {}
 
-    _, build_resp = client.request("GET", f"/builds/{build_id}")
-    build_attrs = build_resp["data"].get("attributes") or {}
     if build_attrs.get("processingState") != "VALID":
         print(
             f"::error::Build {build_id} processingState is {build_attrs.get('processingState')}, expected VALID"
@@ -357,6 +376,73 @@ def _resolve_and_attach_build(
         f"::notice::Attached build {build_id} (version={build_attrs.get('version')}) to version {ver_id}"
     )
     return build_id
+
+
+def _ensure_beta_build_localization(
+    client: AscClient, build_id: str, locale: str, whats_new: str
+) -> None:
+    status, locs_resp = client.request(
+        "GET",
+        f"/builds/{build_id}/betaBuildLocalizations",
+        allow_statuses=(404,),
+    )
+    if status != 200:
+        print(
+            f"::notice::Skipping TestFlight betaBuildLocalizations for build {build_id} (HTTP {status})"
+        )
+        return
+
+    existing = next(
+        (
+            loc
+            for loc in (locs_resp.get("data") or [])
+            if (loc.get("attributes") or {}).get("locale") == locale
+        ),
+        None,
+    )
+    if existing and existing.get("id"):
+        loc_id = existing["id"]
+        patch_status, patch_resp = client.request(
+            "PATCH",
+            f"/betaBuildLocalizations/{loc_id}",
+            json_body={
+                "data": {
+                    "type": "betaBuildLocalizations",
+                    "id": loc_id,
+                    "attributes": {"whatsNew": whats_new},
+                }
+            },
+            allow_statuses=(409, 422),
+        )
+        if 200 <= patch_status < 300:
+            print(f"::notice::Updated TestFlight {locale} betaBuildLocalization ({loc_id})")
+        else:
+            print(
+                f"::notice::PATCH /betaBuildLocalizations/{loc_id} HTTP {patch_status}: {_format_asc_errors(patch_resp)}"
+            )
+        return
+
+    post_status, post_resp = client.request(
+        "POST",
+        "/betaBuildLocalizations",
+        json_body={
+            "data": {
+                "type": "betaBuildLocalizations",
+                "attributes": {"locale": locale, "whatsNew": whats_new},
+                "relationships": {
+                    "build": {"data": {"type": "builds", "id": build_id}}
+                },
+            }
+        },
+        allow_statuses=(409, 422),
+    )
+    if 200 <= post_status < 300:
+        created_id = (post_resp.get("data") or {}).get("id")
+        print(f"::notice::Created TestFlight {locale} betaBuildLocalization ({created_id})")
+    else:
+        print(
+            f"::notice::POST /betaBuildLocalizations HTTP {post_status}: {_format_asc_errors(post_resp)}"
+        )
 
 
 def _ensure_review_detail(
@@ -835,6 +921,17 @@ def _submit_for_review(client: AscClient, app_id: str, ver_id: str) -> None:
     print(f"::notice::Submitted reviewSubmission {sub_id}; state={final_state}")
 
 
+def _parse_pubspec_version(repo_root: Path) -> tuple[str | None, str | None]:
+    pubspec_path = repo_root / "pubspec.yaml"
+    if not pubspec_path.exists():
+        return None, None
+    for line in pubspec_path.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"^version:\s*([^\s+#]+)\+(\d+)", line.strip())
+        if match:
+            return match.group(1), match.group(2)
+    return None, None
+
+
 def main() -> int:
     key_raw = os.environ.get("APP_STORE_CONNECT_API_KEY_P8", "")
     key_id = os.environ.get("APP_STORE_CONNECT_KEY_ID", "").strip()
@@ -845,20 +942,57 @@ def main() -> int:
         )
         return 1
 
-    config_path = (
-        Path(__file__).resolve().parent.parent / "distribution" / "ios_release.json"
-    )
+    repo_root = Path(__file__).resolve().parent.parent
+    config_path = repo_root / "distribution" / "ios_release.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
 
     app_id = str(config["appId"])
+    mode = os.environ.get("IOS_MODE", "").strip() or "submit_for_review"
+    if mode not in {"prepare_only", "submit_for_review"}:
+        print(f"::error::Unsupported IOS_MODE '{mode}', expected prepare_only or submit_for_review")
+        return 1
+
     version_override = os.environ.get("IOS_VERSION_STRING", "").strip()
     build_override = os.environ.get("IOS_BUILD_VERSION", "").strip()
-    version_string = version_override or str(config["versionString"])
-    build_version = build_override or str(config["buildVersion"])
+    whats_new_override = os.environ.get("IOS_WHATS_NEW", "").strip()
+    review_notes_override = os.environ.get("IOS_REVIEW_NOTES", "").strip()
+
+    cfg_ver = str(config["versionString"])
+    cfg_build = str(config["buildVersion"])
+    configured_build_id = str(config.get("buildId", ""))
+    pubspec_ver, pubspec_build = _parse_pubspec_version(repo_root)
+
+    if (
+        pubspec_build is not None
+        and not build_override
+        and int(pubspec_build) > int(cfg_build)
+    ):
+        print(
+            f"::notice::pubspec.yaml version {pubspec_ver}+{pubspec_build} superseded distribution/ios_release.json ({cfg_ver}+{cfg_build}); using pubspec.yaml defaults and resolving build dynamically"
+        )
+        default_ver = pubspec_ver or cfg_ver
+        default_build = pubspec_build
+        configured_build_id = ""
+    else:
+        default_ver = cfg_ver
+        default_build = cfg_build
+
+    version_string = version_override or default_ver
+    build_version = build_override or default_build
     release_type = str(config.get("releaseType", "AFTER_APPROVAL"))
     locale = str(config.get("locale", "en-US"))
-    whats_new = str(config["whatsNew"])
-    review_notes = str(config["reviewNotes"])
+
+    whats_new_path = repo_root / "distribution" / "whatsnew" / f"whatsnew-{locale}"
+    fallback_whats_new = (
+        str(config.get("whatsNew") or "").strip()
+        or (
+            whats_new_path.read_text(encoding="utf-8").strip()
+            if whats_new_path.exists()
+            else ""
+        )
+    )
+    whats_new = whats_new_override or fallback_whats_new
+    review_notes = review_notes_override or str(config["reviewNotes"])
 
     private_key = _decode_private_key(key_raw)
     token = _make_jwt(key_id, issuer_id, private_key)
@@ -894,16 +1028,23 @@ def main() -> int:
         return 0
 
     _ensure_localization(client, ver_id, locale, whats_new, prev_loc_attrs)
-    _resolve_and_attach_build(
+    build_id = _resolve_and_attach_build(
         client,
         app_id,
         ver_id,
-        str(config.get("buildId", "")),
+        configured_build_id,
         build_version,
         bool(build_override),
     )
+    _ensure_beta_build_localization(client, build_id, locale, whats_new)
     _ensure_review_detail(client, ver_id, review_notes, prev_detail_attrs)
     _inspect_app_infos_and_age_rating(client, app_id, ver_id)
+    if mode == "prepare_only":
+        print(
+            f"::notice::Prepared iOS version {version_string} (build={build_version}, buildId={build_id}) in PREPARE_FOR_SUBMISSION (mode=prepare_only); skipping review submission."
+        )
+        return 0
+
     _submit_for_review(client, app_id, ver_id)
     return 0
 
