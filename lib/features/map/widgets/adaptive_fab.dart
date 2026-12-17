@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:bikespotnyc/features/map/widgets/map_overlay_style.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -9,17 +10,17 @@ import 'package:flutter/semantics.dart';
 
 /// Platform-adaptive floating action button to recenter the map on the user.
 class AdaptiveFab extends StatelessWidget {
-  /// High-contrast light surface color for the iOS recenter control.
-  static const Color lightSurfaceColor = Color(0xFFFFFFFF);
+  /// Soft translucent light surface color for the recenter control.
+  static const Color lightSurfaceColor = MapOverlayStyle.lightSurface;
 
-  /// High-contrast light border color (`>= 3:1` against [lightSurfaceColor]).
-  static const Color lightBorderColor = Color(0xFF6B7280);
+  /// Subtle light hairline border color.
+  static const Color lightBorderColor = MapOverlayStyle.lightBorder;
 
-  /// High-contrast dark surface color for the iOS recenter control.
-  static const Color darkSurfaceColor = Color(0xFF1C1C1E);
+  /// Soft translucent dark surface color for the recenter control.
+  static const Color darkSurfaceColor = MapOverlayStyle.darkSurface;
 
-  /// High-contrast dark border color (`>= 3:1` against [darkSurfaceColor]).
-  static const Color darkBorderColor = Color(0xFF9CA3AF);
+  /// Subtle dark hairline border color.
+  static const Color darkBorderColor = MapOverlayStyle.darkBorder;
 
   /// Callback invoked when the user taps the recenter button.
   final VoidCallback onPressed;
@@ -30,12 +31,17 @@ class AdaptiveFab extends StatelessWidget {
   /// Optional keyboard focus order for [OrderedTraversalPolicy].
   final FocusOrder? focusOrder;
 
+  /// When `true`, renders inline (without a root [Positioned]) for composition
+  /// inside a parent layout such as a right-hand controls [Column].
+  final bool inline;
+
   /// Creates an [AdaptiveFab].
   const AdaptiveFab({
     super.key,
     required this.onPressed,
     this.sortKey,
     this.focusOrder,
+    this.inline = false,
   });
 
   Widget _wrapTraversal(Widget child) {
@@ -55,60 +61,70 @@ class AdaptiveFab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (defaultTargetPlatform == TargetPlatform.iOS) {
-      final isDark =
-          (CupertinoTheme.maybeBrightnessOf(context) ??
-              Theme.of(context).brightness) ==
-          Brightness.dark;
-      final surfaceColor = isDark ? darkSurfaceColor : lightSurfaceColor;
-      final borderColor = isDark ? darkBorderColor : lightBorderColor;
-      final iconColor = isDark
-          ? const Color(0xFF66B2FF)
-          : const Color(0xFF0056B3);
-      final padding = MediaQuery.paddingOf(context);
+    final isDark = MapOverlayStyle.isDark(context);
+    final surfaceColor = isDark ? darkSurfaceColor : lightSurfaceColor;
+    final borderColor = isDark ? darkBorderColor : lightBorderColor;
+    final iconColor = MapOverlayStyle.accentColor(isDark: isDark);
 
-      return Positioned(
-        bottom: math.max(50.0, padding.bottom + 16.0),
-        right: 15.0 + padding.right,
-        child: _wrapTraversal(
-          MergeSemantics(
-            child: Semantics(
-              button: true,
-              label: 'Center map on my location',
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: surfaceColor,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: borderColor, width: 1.0),
-                  boxShadow: [
-                    BoxShadow(
-                      color: CupertinoColors.black.withValues(alpha: 0.15),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: CupertinoButton(
-                  minimumSize: const Size(44, 44),
-                  padding: const EdgeInsets.all(8.0),
-                  borderRadius: BorderRadius.circular(50),
-                  focusColor: iconColor,
-                  onPressed: onPressed,
-                  child: Icon(CupertinoIcons.location_fill, color: iconColor),
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      final padding = MediaQuery.paddingOf(context);
+      final control = _wrapTraversal(
+        MergeSemantics(
+          child: Semantics(
+            button: true,
+            label: 'Center map on my location',
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: surfaceColor,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: borderColor, width: 1.0),
+                boxShadow: MapOverlayStyle.ambientShadow(isDark: isDark),
+              ),
+              child: CupertinoButton(
+                minimumSize: const Size(44, 44),
+                padding: const EdgeInsets.all(8.0),
+                borderRadius: BorderRadius.circular(13),
+                focusColor: iconColor,
+                onPressed: onPressed,
+                child: Icon(
+                  CupertinoIcons.location_fill,
+                  color: iconColor,
+                  size: 20,
                 ),
               ),
             ),
           ),
         ),
       );
+
+      if (inline) {
+        return control;
+      }
+
+      return Positioned(
+        bottom: math.max(50.0, padding.bottom + 16.0),
+        right: 15.0 + padding.right,
+        child: control,
+      );
     }
 
     return _wrapTraversal(
-      FloatingActionButton(
-        tooltip: 'Center map on my location',
-        focusColor: const Color(0xFF0056B3).withValues(alpha: 0.24),
-        onPressed: onPressed,
-        child: const Icon(Icons.my_location),
+      SizedBox.square(
+        dimension: 48.0,
+        child: FloatingActionButton(
+          tooltip: 'Center map on my location',
+          backgroundColor: surfaceColor,
+          foregroundColor: iconColor,
+          elevation: 2.0,
+          highlightElevation: 3.0,
+          focusColor: iconColor.withValues(alpha: 0.36),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: borderColor, width: 1.0),
+          ),
+          onPressed: onPressed,
+          child: const Icon(Icons.my_location_rounded, size: 22),
+        ),
       ),
     );
   }

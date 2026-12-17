@@ -3,10 +3,13 @@ import 'dart:io';
 
 import 'package:bikespotnyc/core/analytics/analytics_service.dart';
 import 'package:bikespotnyc/core/data/spots_repository.dart';
+import 'package:bikespotnyc/core/models/parking_spot.dart';
+import 'package:bikespotnyc/core/models/rack_type.dart';
 import 'package:bikespotnyc/features/map/parking_map_screen.dart';
 import 'package:bikespotnyc/features/map/widgets/adaptive_fab.dart';
 import 'package:bikespotnyc/features/map/widgets/map_zoom_controls.dart';
 import 'package:bikespotnyc/features/map/widgets/spot_filter_bar.dart';
+import 'package:bikespotnyc/features/spot_details/widgets/spot_details_sheet.dart';
 import 'package:bikespotnyc/main.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
@@ -15,6 +18,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _RecordingAnalyticsSink implements AnalyticsSink {
@@ -95,6 +99,9 @@ void main() {
     Brightness brightness = Brightness.light,
     TextScaler textScaler = TextScaler.noScaling,
     EdgeInsets padding = EdgeInsets.zero,
+    ParkingSpot? initialSelectedSpot,
+    void Function(ValueSetter<ParkingSpot>)? onSpotSelectorReady,
+    List<NavigatorObserver> navigatorObservers = const <NavigatorObserver>[],
   }) {
     final screen = ParkingMapScreen(
       spotsRepository: spotsRepository,
@@ -102,11 +109,14 @@ void main() {
       mapWidgetBuilder: (_) => const SizedBox.expand(),
       initialLoading: initialLoading,
       skipPlatformInit: true,
+      initialSelectedSpot: initialSelectedSpot,
+      onSpotSelectorReady: onSpotSelectorReady,
     );
 
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       return CupertinoApp(
         theme: MyApp.buildCupertinoTheme(brightness),
+        navigatorObservers: navigatorObservers,
         builder: (context, child) {
           final data = MediaQuery.of(
             context,
@@ -119,6 +129,7 @@ void main() {
 
     return MaterialApp(
       theme: MyApp.buildMaterialTheme(brightness),
+      navigatorObservers: navigatorObservers,
       builder: (context, child) {
         final data = MediaQuery.of(
           context,
@@ -389,12 +400,13 @@ void main() {
             final zoomRect = tester.getRect(find.byType(MapZoomControls));
             final fabRect = tester.getRect(find.byType(AdaptiveFab));
 
-            // Filter bar clears top inset; zoom controls & FAB sit below filter bar and do not overlap.
+            // Filter bar clears top inset; right-hand zoom controls & FAB stay below filter bar and do not overlap.
             expect(filterRect.top, greaterThanOrEqualTo(padding.top));
             expect(filterRect.overlaps(zoomRect), isFalse);
             expect(filterRect.overlaps(fabRect), isFalse);
             expect(zoomRect.overlaps(fabRect), isFalse);
             expect(zoomRect.left, greaterThanOrEqualTo(padding.left));
+            expect(zoomRect.bottom, lessThanOrEqualTo(fabRect.top));
 
             await expectLater(tester, meetsGuideline(tapGuideline));
             await expectLater(
@@ -410,5 +422,198 @@ void main() {
         }
       },
     );
+
+    test(
+      'styleUriForBrightness selects Mapbox Streets in light mode and Mapbox Dark in dark mode',
+      () {
+        expect(
+          ParkingMapScreen.styleUriForBrightness(Brightness.light),
+          mapbox.MapboxStyles.MAPBOX_STREETS,
+        );
+        expect(
+          ParkingMapScreen.styleUriForBrightness(Brightness.dark),
+          mapbox.MapboxStyles.DARK,
+        );
+      },
+    );
+
+    testWidgets(
+      'selecting spots opens and switches SpotDetailsSheet inline without PopupRoutes and dismisses via Escape or Close',
+      (WidgetTester tester) async {
+        final semanticsHandle = tester.ensureSemantics();
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        try {
+          final pushedRoutes = <Route<dynamic>>[];
+          final routeRecorder = _RecordingNavigatorObserver(pushedRoutes);
+          late ValueSetter<ParkingSpot> selectSpot;
+
+          await tester.pumpWidget(
+            buildScreen(
+              initialLoading: false,
+              onSpotSelectorReady: (fn) => selectSpot = fn,
+              navigatorObservers: <NavigatorObserver>[routeRecorder],
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.byType(SpotDetailsSheet), findsNothing);
+
+          const spotA = ParkingSpot(
+            borough: 'MN',
+            boroughName: 'Manhattan',
+            siteId: 'S.0032922',
+            rackType: RackType.bikeCorral,
+            latitude: 40.742924,
+            longitude: -74.004198,
+            ifoAddress: '400 W 17 Street',
+            program: 'Bike Corral',
+          );
+          const spotB = ParkingSpot(
+            borough: 'BK',
+            boroughName: 'Brooklyn',
+            siteId: 'S.0007416',
+            rackType: RackType.uRack,
+            latitude: 40.676873,
+            longitude: -73.980247,
+            ifoAddress: '194 5 AV',
+          );
+
+          selectSpot(spotA);
+          await tester.pumpAndSettle();
+
+          expect(find.byType(SpotDetailsSheet), findsOneWidget);
+          expect(find.text('400 W 17 Street'), findsOneWidget);
+          expect(pushedRoutes.whereType<PopupRoute<dynamic>>(), isEmpty);
+          expect(
+            analyticsSink.events.where((e) => e.$1 == 'parking_details'),
+            hasLength(1),
+          );
+
+          // Switching directly to Spot B updates sheet in-place and logs a 2nd view.
+          selectSpot(spotB);
+          await tester.pumpAndSettle();
+
+          expect(find.byType(SpotDetailsSheet), findsOneWidget);
+          expect(find.text('194 5 Ave'), findsOneWidget);
+          expect(find.text('400 W 17 Street'), findsNothing);
+          expect(
+            analyticsSink.events.where((e) => e.$1 == 'parking_details'),
+            hasLength(2),
+          );
+
+          // Escape key dismisses the inline sheet.
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(find.byType(SpotDetailsSheet), findsNothing);
+
+          // Re-select and dismiss via Close button.
+          selectSpot(spotA);
+          await tester.pumpAndSettle();
+          expect(find.byType(SpotDetailsSheet), findsOneWidget);
+          await tester.tap(find.bySemanticsLabel('Close spot details'));
+          await tester.pumpAndSettle();
+          expect(find.byType(SpotDetailsSheet), findsNothing);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+          semanticsHandle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'renders SpotDetailsSheet and MapStatusBanner without overflow or overlap at 2.0x text scale on 320x480 and 480x320',
+      (WidgetTester tester) async {
+        const testSpot = ParkingSpot(
+          borough: 'MN',
+          boroughName: 'Manhattan',
+          siteId: 'S.0032922',
+          rackType: RackType.bikeCorral,
+          latitude: 40.742924,
+          longitude: -74.004198,
+          ifoAddress: '400 W 17 Street',
+          fromStreet: '9 Avenue',
+          toStreet: '10 Avenue',
+          sideOfStreet: 'S',
+          neighborhood: 'Chelsea-Hudson Yards',
+          program: 'Bike Corral',
+        );
+
+        final configs = <(TargetPlatform, Size, EdgeInsets)>[
+          (
+            TargetPlatform.android,
+            const Size(320, 480),
+            const EdgeInsets.only(top: 24),
+          ),
+          (
+            TargetPlatform.android,
+            const Size(480, 320),
+            const EdgeInsets.only(left: 24, right: 24),
+          ),
+          (
+            TargetPlatform.iOS,
+            const Size(320, 480),
+            const EdgeInsets.only(top: 59, bottom: 34),
+          ),
+          (
+            TargetPlatform.iOS,
+            const Size(480, 320),
+            const EdgeInsets.only(left: 44, right: 44, bottom: 21),
+          ),
+        ];
+
+        for (final (platform, size, padding) in configs) {
+          final semanticsHandle = tester.ensureSemantics();
+          debugDefaultTargetPlatformOverride = platform;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+          try {
+            late ValueSetter<ParkingSpot> selectSpot;
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pumpWidget(
+              buildScreen(
+                initialLoading: false,
+                brightness: Brightness.light,
+                textScaler: const TextScaler.linear(2.0),
+                padding: padding,
+                onSpotSelectorReady: (fn) => selectSpot = fn,
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            // Trigger status banner via AdaptiveFab when location is absent, then select a spot.
+            await tester.tap(find.byType(AdaptiveFab));
+            await tester.pumpAndSettle();
+            selectSpot(testSpot);
+            await tester.pumpAndSettle();
+
+            expect(tester.takeException(), isNull);
+            final filterRect = tester.getRect(find.byType(SpotFilterBar));
+            final sheetRect = tester.getRect(find.byType(SpotDetailsSheet));
+            expect(filterRect.overlaps(sheetRect), isFalse);
+            if (size.width > size.height) {
+              final zoomRect = tester.getRect(find.byType(MapZoomControls));
+              final fabRect = tester.getRect(find.byType(AdaptiveFab));
+              expect(sheetRect.overlaps(zoomRect), isFalse);
+              expect(sheetRect.overlaps(fabRect), isFalse);
+            }
+          } finally {
+            tester.view.reset();
+            debugDefaultTargetPlatformOverride = null;
+            semanticsHandle.dispose();
+          }
+        }
+      },
+    );
   });
+}
+
+class _RecordingNavigatorObserver extends NavigatorObserver {
+  final List<Route<dynamic>> pushedRoutes;
+
+  _RecordingNavigatorObserver(this.pushedRoutes);
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    pushedRoutes.add(route);
+  }
 }

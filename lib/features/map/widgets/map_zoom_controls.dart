@@ -1,3 +1,4 @@
+import 'package:bikespotnyc/features/map/widgets/map_overlay_style.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -6,29 +7,29 @@ import 'package:flutter/material.dart';
 
 /// Platform-adaptive single-pointer zoom controls (`+` / `-`) for WCAG 2.5.1.
 class MapZoomControls extends StatelessWidget {
-  /// High-contrast light surface color.
-  static const Color lightSurfaceColor = Color(0xFFFFFFFF);
+  /// Soft translucent light surface color.
+  static const Color lightSurfaceColor = MapOverlayStyle.lightSurface;
 
-  /// High-contrast light foreground/icon color (`>= 4.5:1` on [lightSurfaceColor]).
-  static const Color lightForegroundColor = Color(0xFF111827);
+  /// Light foreground/icon color (`>= 4.5:1` on [lightSurfaceColor]).
+  static const Color lightForegroundColor = MapOverlayStyle.lightForeground;
 
-  /// High-contrast light border color (`>= 3:1` on [lightSurfaceColor]).
-  static const Color lightBorderColor = Color(0xFF6B7280);
+  /// Subtle light hairline border color.
+  static const Color lightBorderColor = MapOverlayStyle.lightBorder;
 
-  /// High-contrast light keyboard focus outline/tint color.
-  static const Color lightFocusColor = Color(0xFF0056B3);
+  /// Light keyboard focus outline/tint color.
+  static const Color lightFocusColor = MapOverlayStyle.brandBlue;
 
-  /// High-contrast dark surface color.
-  static const Color darkSurfaceColor = Color(0xFF1C1C1E);
+  /// Soft translucent dark surface color.
+  static const Color darkSurfaceColor = MapOverlayStyle.darkSurface;
 
-  /// High-contrast dark foreground/icon color (`>= 4.5:1` on [darkSurfaceColor]).
-  static const Color darkForegroundColor = Color(0xFFF9FAFB);
+  /// Dark foreground/icon color (`>= 4.5:1` on [darkSurfaceColor]).
+  static const Color darkForegroundColor = MapOverlayStyle.darkForeground;
 
-  /// High-contrast dark border color (`>= 3:1` on [darkSurfaceColor]).
-  static const Color darkBorderColor = Color(0xFF9CA3AF);
+  /// Subtle dark hairline border color.
+  static const Color darkBorderColor = MapOverlayStyle.darkBorder;
 
-  /// High-contrast dark keyboard focus outline/tint color.
-  static const Color darkFocusColor = Color(0xFF66B2FF);
+  /// Dark keyboard focus outline/tint color.
+  static const Color darkFocusColor = MapOverlayStyle.darkAccentBlue;
 
   /// Callback invoked when the user activates the Zoom in (`+`) control.
   final VoidCallback onZoomIn;
@@ -46,11 +47,7 @@ class MapZoomControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
-    final brightness = isIOS
-        ? (CupertinoTheme.maybeBrightnessOf(context) ??
-              Theme.of(context).brightness)
-        : Theme.of(context).brightness;
-    final isDark = brightness == Brightness.dark;
+    final isDark = MapOverlayStyle.isDark(context);
 
     final surfaceColor = isDark ? darkSurfaceColor : lightSurfaceColor;
     final foregroundColor = isDark ? darkForegroundColor : lightForegroundColor;
@@ -66,15 +63,9 @@ class MapZoomControls extends StatelessWidget {
       return DecoratedBox(
         decoration: BoxDecoration(
           color: surfaceColor,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(color: borderColor, width: 1.0),
-          boxShadow: [
-            BoxShadow(
-              color: CupertinoColors.black.withValues(alpha: 0.16),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          boxShadow: MapOverlayStyle.ambientShadow(isDark: isDark),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -86,7 +77,7 @@ class MapZoomControls extends StatelessWidget {
               foregroundColor: foregroundColor,
               focusColor: focusColor,
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(11),
+                top: Radius.circular(13),
               ),
               onPressed: onZoomIn,
             ),
@@ -98,7 +89,7 @@ class MapZoomControls extends StatelessWidget {
               foregroundColor: foregroundColor,
               focusColor: focusColor,
               borderRadius: const BorderRadius.vertical(
-                bottom: Radius.circular(11),
+                bottom: Radius.circular(13),
               ),
               onPressed: onZoomOut,
             ),
@@ -109,10 +100,10 @@ class MapZoomControls extends StatelessWidget {
 
     return Material(
       color: surfaceColor,
-      elevation: 3.0,
-      shadowColor: Colors.black.withValues(alpha: 0.25),
+      elevation: 2.0,
+      shadowColor: MapOverlayStyle.materialShadowColor(isDark: isDark),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: borderColor, width: 1.0),
       ),
       clipBehavior: Clip.antiAlias,
@@ -121,22 +112,22 @@ class MapZoomControls extends StatelessWidget {
         children: [
           _ZoomIconButton(
             label: 'Zoom in',
-            icon: Icons.add,
+            icon: Icons.add_rounded,
             isIOS: false,
             foregroundColor: foregroundColor,
-            focusColor: focusColor.withValues(alpha: 0.24),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(11)),
+            focusColor: focusColor.withValues(alpha: 0.36),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(13)),
             onPressed: onZoomIn,
           ),
           divider,
           _ZoomIconButton(
             label: 'Zoom out',
-            icon: Icons.remove,
+            icon: Icons.remove_rounded,
             isIOS: false,
             foregroundColor: foregroundColor,
-            focusColor: focusColor.withValues(alpha: 0.24),
+            focusColor: focusColor.withValues(alpha: 0.36),
             borderRadius: const BorderRadius.vertical(
-              bottom: Radius.circular(11),
+              bottom: Radius.circular(13),
             ),
             onPressed: onZoomOut,
           ),
@@ -168,7 +159,7 @@ class _ZoomIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final iconWidget = ExcludeSemantics(
-      child: Icon(icon, color: foregroundColor, size: 22),
+      child: Icon(icon, color: foregroundColor, size: 21),
     );
 
     final Widget button = isIOS

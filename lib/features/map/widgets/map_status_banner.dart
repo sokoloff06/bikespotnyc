@@ -1,3 +1,4 @@
+import 'package:bikespotnyc/features/map/widgets/map_overlay_style.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -6,23 +7,23 @@ import 'package:flutter/material.dart';
 
 /// Accessible live-region banner for map location and filter status feedback.
 class MapStatusBanner extends StatelessWidget {
-  /// High-contrast light banner surface color.
-  static const Color lightSurfaceColor = Color(0xFFFFFFFF);
+  /// Soft translucent light banner surface color.
+  static const Color lightSurfaceColor = MapOverlayStyle.lightSurface;
 
-  /// High-contrast light banner text and icon color.
-  static const Color lightForegroundColor = Color(0xFF111827);
+  /// Light banner text and icon color.
+  static const Color lightForegroundColor = MapOverlayStyle.lightForeground;
 
-  /// High-contrast light banner border color.
-  static const Color lightBorderColor = Color(0xFF6B7280);
+  /// Subtle light banner hairline border color.
+  static const Color lightBorderColor = MapOverlayStyle.lightBorder;
 
-  /// High-contrast dark banner surface color.
-  static const Color darkSurfaceColor = Color(0xFF1C1C1E);
+  /// Soft translucent dark banner surface color.
+  static const Color darkSurfaceColor = MapOverlayStyle.darkSurface;
 
-  /// High-contrast dark banner text and icon color.
-  static const Color darkForegroundColor = Color(0xFFF9FAFB);
+  /// Dark banner text and icon color.
+  static const Color darkForegroundColor = MapOverlayStyle.darkForeground;
 
-  /// High-contrast dark banner border color.
-  static const Color darkBorderColor = Color(0xFF9CA3AF);
+  /// Subtle dark banner hairline border color.
+  static const Color darkBorderColor = MapOverlayStyle.darkBorder;
 
   /// Status or error message announced to assistive technologies.
   final String message;
@@ -40,18 +41,12 @@ class MapStatusBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
-    final brightness = isIOS
-        ? (CupertinoTheme.maybeBrightnessOf(context) ??
-              Theme.of(context).brightness)
-        : Theme.of(context).brightness;
-    final isDark = brightness == Brightness.dark;
+    final isDark = MapOverlayStyle.isDark(context);
 
     final surfaceColor = isDark ? darkSurfaceColor : lightSurfaceColor;
     final foregroundColor = isDark ? darkForegroundColor : lightForegroundColor;
     final borderColor = isDark ? darkBorderColor : lightBorderColor;
-    final focusColor = isDark
-        ? const Color(0xFF66B2FF)
-        : const Color(0xFF0056B3);
+    final focusColor = MapOverlayStyle.accentColor(isDark: isDark);
 
     final baseStyle = isIOS
         ? CupertinoTheme.of(context).textTheme.textStyle.copyWith(fontSize: 14)
@@ -64,7 +59,7 @@ class MapStatusBanner extends StatelessWidget {
 
     final dismissIcon = ExcludeSemantics(
       child: Icon(
-        isIOS ? CupertinoIcons.xmark : Icons.close,
+        isIOS ? CupertinoIcons.xmark : Icons.close_rounded,
         color: foregroundColor,
         size: 18,
       ),
@@ -88,7 +83,7 @@ class MapStatusBanner extends StatelessWidget {
                 excludeFromSemantics: true,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(24),
-                  focusColor: focusColor.withValues(alpha: 0.24),
+                  focusColor: focusColor.withValues(alpha: 0.36),
                   onTap: onDismiss,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(
@@ -113,7 +108,11 @@ class MapStatusBanner extends StatelessWidget {
         Flexible(
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
-            child: Text(message, style: textStyle),
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              child: Text(message, style: textStyle),
+            ),
           ),
         ),
         const SizedBox(width: 4),
@@ -125,7 +124,6 @@ class MapStatusBanner extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Semantics(
         container: true,
-        liveRegion: true,
         explicitChildNodes: true,
         child: isIOS
             ? DecoratedBox(
@@ -133,20 +131,16 @@ class MapStatusBanner extends StatelessWidget {
                   color: surfaceColor,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: borderColor, width: 1.0),
-                  boxShadow: [
-                    BoxShadow(
-                      color: CupertinoColors.black.withValues(alpha: 0.16),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+                  boxShadow: MapOverlayStyle.ambientShadow(isDark: isDark),
                 ),
                 child: content,
               )
             : Material(
                 color: surfaceColor,
-                elevation: 3.0,
-                shadowColor: Colors.black.withValues(alpha: 0.25),
+                elevation: 2.0,
+                shadowColor: MapOverlayStyle.materialShadowColor(
+                  isDark: isDark,
+                ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                   side: BorderSide(color: borderColor, width: 1.0),
