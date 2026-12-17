@@ -2,7 +2,7 @@
 
 ## 1. App Identity
 - **App Name:** BikeSpotNYC ("NYC Bicycle Parking")
-- **Framework & SDK:** Flutter `>=3.47.7`, Dart `>=3.11.0 <4.0.0` (`pubspec.yaml` version `1.3.0+17`)
+- **Framework & SDK:** Flutter `>=3.47.7`, Dart `>=3.11.0 <4.0.0` (`pubspec.yaml` version `1.3.0+18`)
 - **Bundle / Application ID:** `com.visokolov.bikespotnyc` (iOS & Android)
 - **Firebase Project:** `bikespot-nyc` (`firebase.json`)
 
