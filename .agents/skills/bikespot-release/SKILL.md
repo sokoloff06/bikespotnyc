@@ -37,5 +37,5 @@ Follow [docs/release-flow.md](../../../docs/release-flow.md) as the complete ste
 
 ## Release Notes Voice (Friendly Indie Style)
 - **Solo indie NYC cyclist voice:** Write warmly and directly (`"I"`, `"you"`, plain text, friendly opener and sign-off like `"Safe rides out there!"`). Avoid corporate boilerplate or *"Bug fixes and performance improvements"*.
-- **Rider benefits only:** Translate changes into real NYC riding moments (instant map load underground/offline, clearer curb-side readability in dark mode). **Never** mention internal telemetry, analytics, attribution, or SDK/code plumbing.
+- **Rider benefits only:** Translate changes into real NYC riding moments (instant map load underground/offline, clearer curb-side readability in dark mode). **Never** mention **conversion tracking, ad measurement, attribution, analytics, A/B tests, Remote Config**, or internal SDK/code plumbing in public release notes.
 - **Store limits & approval:** Keep `distribution/whatsnew/whatsnew-en-US` strictly `<= 500` characters (sync the same friendly notes to `distribution/ios_release.json` `"whatsNew"`), and present the drafted copy with exact character count to the user for approval before releasing or updating store notes.
