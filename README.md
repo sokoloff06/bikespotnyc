@@ -1,6 +1,6 @@
 # BikeSpotNYC ("NYC Bicycle Parking")
 
-Cross-platform Flutter mobile app (`com.visokolov.bikespotnyc`, `v1.3.0+18`) that helps New York City cyclists find public bicycle parking racks and corrals on an interactive map and launch turn-by-turn directions in one tap.
+Cross-platform Flutter mobile app (`com.visokolov.bikespotnyc`, `v1.3.0+19`) that helps New York City cyclists find public bicycle parking racks and corrals on an interactive map and launch turn-by-turn directions in one tap.
 
 ## Features
 
@@ -14,7 +14,7 @@ Cross-platform Flutter mobile app (`com.visokolov.bikespotnyc`, `v1.3.0+18`) tha
 ## Tech Stack & App Identity
 
 - **Application / Bundle ID:** `com.visokolov.bikespotnyc`
-- **Version:** `1.3.0+18` (`pubspec.yaml`)
+- **Version:** `1.3.0+19` (`pubspec.yaml`)
 - **Framework & SDK:** Flutter `>=3.47.7`, Dart `>=3.11.0 <4.0.0`
 - **Firebase Project:** `bikespot-nyc` (`firebase.json`)
 - **iOS Native Dependencies:** Swift Package Manager (`ios/Runner.xcodeproj`, deployment target `15.6`)
@@ -75,7 +75,7 @@ flutter run --dart-define-from-file=api_keys.json
 flutter analyze
 flutter test
 ```
-The automated test suite covers `88` unit, widget, and accessibility tests across `test/core/` and `test/features/`.
+The automated test suite covers `93` unit, widget, and accessibility tests across `test/core/` and `test/features/`.
 
 ## Release & CI/CD
 

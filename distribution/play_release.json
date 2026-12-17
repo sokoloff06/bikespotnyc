@@ -1,9 +1,11 @@
 {
   "packageName": "com.visokolov.bikespotnyc",
-  "versionCode": 18,
+  "versionCode": 19,
   "releaseName": "1.3.0",
   "track": "production",
   "status": "completed",
   "locale": "en-US",
-  "whatsNewFile": "distribution/whatsnew/whatsnew-en-US"
+  "whatsNewFile": "distribution/whatsnew/whatsnew-en-US",
+  "storeListingFile": "distribution/store_listing/en-US.json",
+  "screenshotsDir": "distribution/screenshots/en-US/android"
 }

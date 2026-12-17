@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:bikespotnyc/core/analytics/analytics_service.dart';
+import 'package:bikespotnyc/core/data/local_geojson_server.dart';
 import 'package:bikespotnyc/core/data/spots_repository.dart';
 import 'package:bikespotnyc/core/models/parking_spot.dart';
 import 'package:bikespotnyc/core/models/spot_filter.dart';
@@ -75,6 +76,14 @@ class ParkingMapScreen extends StatefulWidget {
   @visibleForTesting
   final void Function(ValueSetter<ParkingSpot> selectSpot)? onSpotSelectorReady;
 
+  /// Optional hook exposing the created [mapbox.MapboxMap] for driver tooling.
+  @visibleForTesting
+  final ValueChanged<mapbox.MapboxMap>? onMapReady;
+
+  /// Forces a TextureView surface on Android (used for driver screenshots).
+  @visibleForTesting
+  final bool androidTextureView;
+
   /// Creates a [ParkingMapScreen].
   const ParkingMapScreen({
     super.key,
@@ -85,6 +94,8 @@ class ParkingMapScreen extends StatefulWidget {
     this.skipPlatformInit = false,
     this.initialSelectedSpot,
     this.onSpotSelectorReady,
+    this.onMapReady,
+    this.androidTextureView = false,
   });
 
   @override
@@ -119,6 +130,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   final GlobalKey _detailsSheetKey = GlobalKey();
   final FocusScopeNode _mapFocusScopeNode = FocusScopeNode();
   final mapbox.Position _nycCenter = mapbox.Position(-74.0060, 40.7128);
+  final LocalGeoJsonServer _localGeoJsonServer = LocalGeoJsonServer();
   late final SpotsRepository _spotsRepository;
   late final AnalyticsService _analyticsService;
 
@@ -136,6 +148,8 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   String? _initialStyleUri;
   String? _activeStyleUri;
   Future<void>? _installingLayersFuture;
+  bool _initialCameraVerified = false;
+  Timer? _styleLoadFallbackTimer;
   late bool _isLoading;
   StreamSubscription<Position>? _positionStreamSubscription;
   StreamSubscription<String>? _spotsUpdatedSubscription;
@@ -178,11 +192,14 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
 
   @override
   void dispose() {
+    _styleLoadFallbackTimer?.cancel();
+    _styleLoadFallbackTimer = null;
     _statusBannerTimer?.cancel();
     _statusBannerTimer = null;
     _spotsUpdatedSubscription?.cancel();
     _positionStreamSubscription?.cancel();
     _mapFocusScopeNode.dispose();
+    unawaited(_localGeoJsonServer.dispose());
     _mapboxMap?.dispose();
     _mapboxMap = null;
     _lastCompassMarginTop = null;
@@ -463,10 +480,18 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     await _applyFilterToMap(filter);
   }
 
+  Future<String> _resolveMapSourceUri(String uri) {
+    if (widget.skipPlatformInit) {
+      return Future<String>.value(uri);
+    }
+    return _localGeoJsonServer.resolveFileUri(uri);
+  }
+
   Future<void> _applyFilterToMap(SpotFilter filter) async {
     final requestToken = ++_filterRequestToken;
     try {
-      final uri = await _spotsRepository.getGeoJsonUriForFilter(filter);
+      final rawUri = await _spotsRepository.getGeoJsonUriForFilter(filter);
+      final uri = await _resolveMapSourceUri(rawUri);
       final map = _mapboxMap;
       if (!mounted ||
           map == null ||
@@ -500,11 +525,33 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   }
 
   Future<void> _onStyleLoaded(mapbox.StyleLoadedEventData eventData) async {
+    _styleLoadFallbackTimer?.cancel();
+    _styleLoadFallbackTimer = null;
+    final map = _mapboxMap;
+    if (!mounted || map == null) return;
+    if (!_initialCameraVerified) {
+      _initialCameraVerified = true;
+      try {
+        final cam = await map.getCameraState();
+        if (!mounted || _mapboxMap == null) return;
+        if (cam.zoom < 8.0) {
+          await map.setCamera(
+            mapbox.CameraOptions(
+              center: mapbox.Point(coordinates: _nycCenter),
+              zoom: 12.0,
+            ),
+          );
+        }
+      } catch (error) {
+        debugPrint('Error verifying initial camera: $error');
+      }
+    }
     await _installSpotsLayersIfNeeded();
   }
 
   Future<void> _onMapCreated(mapbox.MapboxMap mapboxMap) async {
     _mapboxMap = mapboxMap;
+    widget.onMapReady?.call(mapboxMap);
     mapboxMap.attribution.updateSettings(
       mapbox.AttributionSettings(enabled: false),
     );
@@ -538,9 +585,10 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
       final activeFilter = _activeFilter;
       final requestToken = ++_filterRequestToken;
       try {
-        final uriToApply = activeFilter == SpotFilter.all
+        final rawUriToApply = activeFilter == SpotFilter.all
             ? updatedUri
             : await _spotsRepository.getGeoJsonUriForFilter(activeFilter);
+        final uriToApply = await _resolveMapSourceUri(rawUriToApply);
         final currentMap = _mapboxMap;
         if (!mounted ||
             currentMap == null ||
@@ -558,22 +606,31 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
       }
     });
 
-    await _installSpotsLayersIfNeeded();
+    _styleLoadFallbackTimer?.cancel();
+    _styleLoadFallbackTimer = Timer(const Duration(milliseconds: 2000), () {
+      if (mounted && _mapboxMap != null) {
+        unawaited(_installSpotsLayersIfNeeded());
+      }
+    });
     unawaited(_spotsRepository.syncRemoteSpotsInBackground());
   }
 
-  Future<void> _installSpotsLayersIfNeeded() {
-    final existing = _installingLayersFuture;
-    if (existing != null) {
-      return existing;
+  Future<void> _installSpotsLayersIfNeeded() async {
+    while (_installingLayersFuture != null) {
+      try {
+        await _installingLayersFuture;
+      } catch (_) {}
     }
+    if (!mounted || _mapboxMap == null) return;
     final future = _doInstallSpotsLayers();
     _installingLayersFuture = future;
-    return future.whenComplete(() {
+    try {
+      await future;
+    } finally {
       if (identical(_installingLayersFuture, future)) {
         _installingLayersFuture = null;
       }
-    });
+    }
   }
 
   Future<void> _doInstallSpotsLayers() async {
@@ -600,9 +657,10 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     }
 
     final initialFilter = _activeFilter;
-    final initialUri = await _spotsRepository.getGeoJsonUriForFilter(
+    final rawInitialUri = await _spotsRepository.getGeoJsonUriForFilter(
       initialFilter,
     );
+    final initialUri = await _resolveMapSourceUri(rawInitialUri);
     if (!mounted || _mapboxMap == null) return;
 
     try {
@@ -829,6 +887,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
         mapbox.MapWidget(
           key: const ValueKey('mapboxMap'),
           styleUri: _initialStyleUri ?? mapbox.MapboxStyles.MAPBOX_STREETS,
+          textureView: widget.androidTextureView ? true : null,
           viewport: mapbox.CameraViewportState(
             center: mapbox.Point(coordinates: _nycCenter),
             zoom: 12.0,
@@ -836,6 +895,8 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
           onMapCreated: _onMapCreated,
           onStyleLoadedListener: _onStyleLoaded,
           onMapIdleListener: _onMapIdle,
+          onMapLoadErrorListener: (event) =>
+              debugPrint('Mapbox load error: ${event.type} - ${event.message}'),
         );
 
     final baseBottom = math.max(24.0, safePadding.bottom + 12.0);
