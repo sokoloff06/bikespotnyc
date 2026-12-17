@@ -22,6 +22,20 @@ on:
         description: 'Optional en-US release notes override (<=500 chars; defaults to distribution/whatsnew/whatsnew-en-US)'
         required: false
         type: string
+      sync_listing:
+        description: 'Sync store title, shortDescription, and fullDescription from distribution/store_listing/'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+        default: 'true'
+      sync_screenshots:
+        description: 'Sync Google Play phoneScreenshots from distribution/screenshots/'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+        default: 'true'
 
 jobs:
   promote_play:
@@ -47,4 +61,6 @@ jobs:
           PLAY_VERSION_CODE: ${{ github.event.inputs.version_code }}
           PLAY_RELEASE_NAME: ${{ github.event.inputs.release_name }}
           PLAY_WHATS_NEW: ${{ github.event.inputs.whats_new }}
+          PLAY_SYNC_LISTING: ${{ github.event.inputs.sync_listing }}
+          PLAY_SYNC_SCREENSHOTS: ${{ github.event.inputs.sync_screenshots }}
         run: python3 scripts/promote_play_production.py

@@ -8,6 +8,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -362,6 +363,31 @@ void main() {
             debugDefaultTargetPlatformOverride = null;
             semanticsHandle.dispose();
           }
+        }
+      },
+    );
+
+    test(
+      'all bundled rack photos use Android-safe formats without AVIF and load cleanly',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        const bundledTypes = <RackType>[
+          RackType.largeHoop,
+          RackType.smallHoop,
+          RackType.uRack,
+          RackType.wave,
+          RackType.bikeCorral,
+          RackType.sled,
+          RackType.opal,
+          RackType.byrne,
+        ];
+
+        for (final type in RackType.values) {
+          expect(type.imagePath.toLowerCase(), isNot(endsWith('.avif')));
+        }
+        for (final type in bundledTypes) {
+          final data = await rootBundle.load(type.imagePath);
+          expect(data.lengthInBytes, greaterThan(0), reason: type.imagePath);
         }
       },
     );

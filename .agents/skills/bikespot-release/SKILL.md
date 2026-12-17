@@ -16,6 +16,7 @@ Follow [docs/release-flow.md](../../../docs/release-flow.md) as the complete ste
    - Check highest build numbers via `app-store-connect` MCP `list_builds` (`appId: "6753570808"`), Play Console, and `pubspec.yaml`.
    - Bump `+N` above all stores in `pubspec.yaml`; avoid bumping `X.Y.Z` across TestFlight iterations for an unreleased version (avoids External Beta App Review).
    - Stage `pubspec.yaml`, `distribution/whatsnew/whatsnew-en-US` (`<= 500` chars), `distribution/play_release.json`, `distribution/ios_release.json` (`"buildId": ""`), and doc version strings **before** merging to `master`.
+   - **UI-change gate:** Whenever the release introduces or updates visible UI elements, run `python3 scripts/capture_store_screenshots.py --platform all --repo-root <wt> --api-keys /Users/homac/bikespotnyc/api_keys.json`, visually inspect `distribution/screenshots/en-US/**`, update `distribution/store_listing/en-US.json`, run `python3 scripts/test_store_release_scripts.py`, and stage them before Stage 1.
    - Verify `flutter analyze` and `flutter test` pass.
 2. **Stage 1 (`develop -> master`):**
    - Merge `--no-ff` into `develop` (detached `origin/develop`) and `--no-ff` promote `origin/develop` to `master` (production branch is `master`, not `main`).
@@ -23,15 +24,15 @@ Follow [docs/release-flow.md](../../../docs/release-flow.md) as the complete ste
 3. **Stage 2 (`internal track`):**
    - Wait with timers (`schedule`, never shell `sleep`) for `android_build.yml` (Google Play `internal`) and `ios_build.yml` (TestFlight) to succeed, and confirm iOS build `N` is `VALID` via `list_builds`.
 4. **Stage 3 (`store info`):**
-   - Android: `whatsnew-en-US` is already on `internal` (use `play_promote_production.yml` `workflow_dispatch` `track=internal` only if editing notes without rebuilding).
-   - iOS: Dispatch `ios_appstore_release.yml` on `master` with **`mode=prepare_only`** so TestFlight `"What to Test"` (`betaBuildLocalizations`), App Store `whatsNew`, `VALID` build attachment, `appStoreReviewDetail`, and Nov 2026 `ageRatingDeclaration` booleans are populated cleanly without submitting for review.
+   - Android: `whatsnew-en-US` is already on `internal` (use `play_promote_production.yml` `workflow_dispatch` `track=internal` to sync listing/screenshots or adjust notes without rebuilding).
+   - iOS: Dispatch `ios_appstore_release.yml` on `master` with **`mode=prepare_only`** so TestFlight `"What to Test"` (`betaBuildLocalizations`), App Store `whatsNew`, listing copy (`distribution/store_listing/en-US.json`), iPhone/iPad screenshots (`distribution/screenshots/en-US/ios/`), `VALID` build attachment, `appStoreReviewDetail`, and Nov 2026 `ageRatingDeclaration` booleans are populated cleanly without submitting for review.
 5. **Stage 4 (`testing`):**
    - Pause and wait for the user to confirm internal/TestFlight testing passed.
 6. **Stage 5 (`promote` as separate CI run — zero new commits/merges):**
    - **Never** push empty/bump commits or re-run build workflows.
    - Dispatch on `--ref master`:
-     - `play_promote_production.yml` with `track=production`
-     - `ios_appstore_release.yml` with `mode=submit_for_review`
+     - `play_promote_production.yml` with `track=production` (`sync_listing=true`, `sync_screenshots=true`)
+     - `ios_appstore_release.yml` with `mode=submit_for_review` (`sync_listing=true`, `sync_screenshots=true`)
    - Use `gh workflow run`, `curl ... /dispatches` (with `$GITHUB_TOKEN`), or ask the user to trigger **Run workflow** in GitHub Actions UI if no GitHub auth exists locally.
    - Verify completion via `/check-runs/<job_id>/annotations` and `app-store-connect` MCP `list_app_store_versions` (`WAITING_FOR_REVIEW`).
 

@@ -1,10 +1,10 @@
 /// Supported NYC bicycle rack types and their associated image assets.
 enum RackType {
-  largeHoop('Large Hoop', 'assets/images/racks/large-hoop.avif'),
-  smallHoop('Small Hoop', 'assets/images/racks/small-hoop.avif'),
+  largeHoop('Large Hoop', 'assets/images/racks/large-hoop.jpg'),
+  smallHoop('Small Hoop', 'assets/images/racks/small-hoop.jpg'),
   uRack('U-Rack', 'assets/images/racks/u-rack.webp'),
   wave('Wave Rack', 'assets/images/racks/wave-rack.webp'),
-  bikeCorral('Bike Corral', 'assets/images/racks/bike-corral.avif'),
+  bikeCorral('Bike Corral', 'assets/images/racks/bike-corral.jpg'),
   sled('Sled', 'assets/images/racks/sled.jpg'),
   opal('Opal', 'assets/images/racks/opal.webp'),
   byrne('Byrne', 'assets/images/racks/byrne.jpg'),

@@ -40,6 +40,17 @@ Stage these files in your release branch on `develop`:
 
 > **Note:** Both `scripts/promote_play_production.py` and `scripts/submit_ios_production.py` compare `pubspec.yaml` against `distribution/*_release.json` and automatically prefer `pubspec.yaml` if its build number is higher, and also accept optional `workflow_dispatch` inputs if notes or build numbers need last-minute overrides without committing.
 
+### 2b. UI-Change Gate — Store Descriptions & Screenshots
+Whenever a release introduces new UI elements or updates existing visuals (map colors/layers, filter bars, zoom/location controls, sheets, dialogs, themes/dark mode, or user flows):
+1. **Refresh Screenshots:** Run the automated capture harness inside your clean release worktree (with gitignored Firebase configs symlinked temporarily and `api_keys.json` passed by path):
+   ```sh
+   python3 scripts/capture_store_screenshots.py --platform all --repo-root /tmp/bikespotnyc-wt-release-<X.Y.Z> --api-keys /Users/homac/bikespotnyc/api_keys.json
+   ```
+   This builds the standalone driver (`scripts/screenshot_driver.dart`) without modifying `lib/**`, captures 4 deterministic scenes across iOS `APP_IPHONE_67` (`1260x2736`), iPad `APP_IPAD_PRO_3GEN_129` (`2064x2752`), and Android `phoneScreenshots` (`1080x1920`), and flattens every PNG to opaque 24-bit sRGB (`color_type == 2`, zero alpha).
+2. **Visually Inspect:** Open the generated PNGs under `distribution/screenshots/en-US/` and verify crisp Mapbox tiles, clean `9:41` / demo status bars, zero loading spinners, and readable controls/cards.
+3. **Update Store Copy:** Update [distribution/store_listing/en-US.json](../distribution/store_listing/en-US.json) whenever visible capabilities, highlights, or terminology change (`play.title <= 30`, `play.shortDescription <= 80`, `ios.subtitle <= 30`, `ios.promotionalText <= 170`, `ios.keywords <= 100`, shared `description <= 4000`) with zero unshipped claims or internal telemetry/SDK jargon.
+4. **Validate Assets & Scripts:** Run `python3 scripts/test_store_release_scripts.py` and stage `distribution/store_listing/` + `distribution/screenshots/` on `develop` alongside the release prep commit **before** Stage 1 (`develop -> master`). Updating only `distribution/**` or `scripts/**` does **not** trigger binary rebuilds on `master`.
+
 ### 2a. Release Notes Style Guide (Friendly Indie Voice)
 - **Persona & Tone:** Write as a solo indie developer and fellow NYC cyclist talking directly to riders (`"I"`, `"you"` — warm, conversational, humble, and practical, matching [ReviewPromptDialog](../lib/features/review_prompt/review_prompt_dialog.dart)). Never use corporate or generic boilerplate (*"We are pleased to announce..."*, *"Performance, reliability, and analytics improvements"*).
 - **Rider Moments Over Engineering Plumbing:** Frame every point around real NYC riding situations (loading immediately with zero bars outside a subway station, easier curb-side reading in bright sun or night rides, spotting street corrals faster). **Never** expose internal telemetry, tracking, or SDK implementation details in public release notes — strictly ban any mention of **conversion tracking, ad measurement, attribution, analytics, A/B tests, Remote Config, SKAdNetwork, ODM, Crashlytics**, *"GeoJSON atomic rename"*, or *"Isolate"*.
@@ -118,17 +129,18 @@ Populate or update store/testing metadata **before** user testing without submit
 
 - **Android:**
   - `distribution/whatsnew/whatsnew-en-US` is already uploaded to the `internal` release during Stage 2.
-  - If release notes need adjusting for testing without rebuilding or committing, dispatch [`play_promote_production.yml`](../.github/workflows/play_promote_production.yml) on `master` with `track=internal` and `whats_new="<updated <=500 chars>"`.
+  - If release notes, store descriptions (`distribution/store_listing/en-US.json`), or Play screenshots (`distribution/screenshots/en-US/android/`) need syncing before testing without rebuilding, dispatch [`play_promote_production.yml`](../.github/workflows/play_promote_production.yml) on `master` with `track=internal` (`sync_listing=true`, `sync_screenshots=true` by default; SHA-256 skip if unchanged).
 - **iOS (required so TestFlight & the App Store draft are ready):**
   - Dispatch [`ios_appstore_release.yml`](../.github/workflows/ios_appstore_release.yml) on `master` with **`mode=prepare_only`**.
   - [scripts/submit_ios_production.py](../scripts/submit_ios_production.py) automatically:
     1. Creates/updates App Store version `X.Y.Z` (`PREPARE_FOR_SUBMISSION`, `releaseType: AFTER_APPROVAL`).
-    2. Copies listing fields (`description`, `keywords`, `supportUrl`, `marketingUrl`) from `READY_FOR_SALE` and sets `whatsNew`.
-    3. Attaches `VALID` build `N` (setting `usesNonExemptEncryption=false` if missing).
-    4. Sets TestFlight **"What to Test"** via `/v1/betaBuildLocalizations`.
-    5. Updates `appStoreReviewDetail` (contact info carried from the live version + `reviewNotes`).
-    6. Patches Apple's November 2026 mandatory `4+` `ageRatingDeclaration` booleans (`datingAndRelationships`, `sharedLocation`, `socialMedia`, `socialMediaAgeRestricted` -> `false`) so Stage 5 will not fail with HTTP `409`.
-    7. Exits cleanly **without** creating/submitting a `reviewSubmission`.
+    2. Syncs `description`, `keywords`, `promotionalText` (from `distribution/store_listing/en-US.json` when `sync_listing=true`), `whatsNew`, and fallback `supportUrl`/`marketingUrl`, plus `appInfoLocalizations.subtitle` on editable `appInfo`.
+    3. Syncs iPhone (`APP_IPHONE_67`) & iPad (`APP_IPAD_PRO_3GEN_129`) screenshots from `distribution/screenshots/en-US/ios/` when `sync_screenshots=true` (MD5 checksum idempotent skip; uploads & polls `COMPLETE` before removing old screenshots so sets are never left empty).
+    4. Attaches `VALID` build `N` (setting `usesNonExemptEncryption=false` if missing).
+    5. Sets TestFlight **"What to Test"** via `/v1/betaBuildLocalizations`.
+    6. Updates `appStoreReviewDetail` (contact info carried from the live version + `reviewNotes`).
+    7. Patches Apple's November 2026 mandatory `4+` `ageRatingDeclaration` booleans (`datingAndRelationships`, `sharedLocation`, `socialMedia`, `socialMediaAgeRestricted` -> `false`) so Stage 5 will not fail with HTTP `409`.
+    8. Exits cleanly **without** creating/submitting a `reviewSubmission`.
 
 ---
 
@@ -151,8 +163,8 @@ Dispatch both promotion workflows against `--ref master`:
 
 | Platform | Workflow | Key Inputs (`workflow_dispatch` on `master`) |
 | :--- | :--- | :--- |
-| **Android (Google Play `production`)** | [`play_promote_production.yml`](../.github/workflows/play_promote_production.yml) | `track=production` (defaults `version_code`/`release_name` from `pubspec.yaml` / `distribution/play_release.json`, `whats_new` from `distribution/whatsnew/whatsnew-en-US`) |
-| **iOS (App Store Review `WAITING_FOR_REVIEW`)** | [`ios_appstore_release.yml`](../.github/workflows/ios_appstore_release.yml) | `mode=submit_for_review` (attaches existing `VALID` build `N` & submits with `releaseType: AFTER_APPROVAL`) |
+| **Android (Google Play `production`)** | [`play_promote_production.yml`](../.github/workflows/play_promote_production.yml) | `track=production`, `sync_listing=true`, `sync_screenshots=true` (promotes `versionCode` + syncs listing copy & `phoneScreenshots` in one committed Play edit) |
+| **iOS (App Store Review `WAITING_FOR_REVIEW`)** | [`ios_appstore_release.yml`](../.github/workflows/ios_appstore_release.yml) | `mode=submit_for_review`, `sync_listing=true`, `sync_screenshots=true` (syncs `description`/`subtitle`/`keywords`/`promotionalText` + iPhone/iPad screenshots, attaches `VALID` build `N`, & submits with `releaseType: AFTER_APPROVAL`) |
 
 ### Option A — GitHub CLI (`gh`) (if authenticated locally)
 ```sh
@@ -200,3 +212,4 @@ Since raw `/actions/runs/{id}/logs` return HTTP `403` without admin auth on publ
 | iOS Build + TestFlight Upload | [`.github/workflows/ios_build.yml`](../.github/workflows/ios_build.yml) + [`ios/Runner/ExportOptions.plist`](../ios/Runner/ExportOptions.plist) | Test, `--no-codesign` archive, Cloud-Sign, upload to TestFlight | `GOOGLE_SERVICE_INFO_PLIST_BASE64`, `API_KEYS_JSON_BASE64`, `APP_STORE_CONNECT_API_KEY_P8`, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` |
 | iOS Store Prep & Review Submit | [`.github/workflows/ios_appstore_release.yml`](../.github/workflows/ios_appstore_release.yml) + [`scripts/submit_ios_production.py`](../scripts/submit_ios_production.py) | `workflow_dispatch`-only `prepare_only` or `submit_for_review` | `APP_STORE_CONNECT_API_KEY_P8`, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` |
 | Release Metadata Defaults | [`distribution/play_release.json`](../distribution/play_release.json), [`distribution/ios_release.json`](../distribution/ios_release.json), [`distribution/whatsnew/whatsnew-en-US`](../distribution/whatsnew/whatsnew-en-US) | Version, build, release notes (`<=500` chars), review instructions | *(none — tracked in Git)* |
+| Store Copy & Screenshots | [`distribution/store_listing/en-US.json`](../distribution/store_listing/en-US.json), `distribution/screenshots/en-US/` + [`scripts/capture_store_screenshots.py`](../scripts/capture_store_screenshots.py) | Store descriptions, keywords, subtitle & 12 opaque RGB PNG screenshots refreshed on UI updates | *(none — tracked in Git)* |

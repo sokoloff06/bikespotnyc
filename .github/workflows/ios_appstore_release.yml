@@ -26,6 +26,20 @@ on:
         description: 'Optional App Review notes override (defaults to distribution/ios_release.json)'
         required: false
         type: string
+      sync_listing:
+        description: 'Sync App Store description, subtitle, keywords, and promotionalText from distribution/store_listing/'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+        default: 'true'
+      sync_screenshots:
+        description: 'Sync App Store iPhone and iPad screenshots from distribution/screenshots/'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+        default: 'true'
 
 jobs:
   submit_app_store:
@@ -54,4 +68,6 @@ jobs:
           IOS_BUILD_VERSION: ${{ github.event.inputs.build_version }}
           IOS_WHATS_NEW: ${{ github.event.inputs.whats_new }}
           IOS_REVIEW_NOTES: ${{ github.event.inputs.review_notes }}
+          IOS_SYNC_LISTING: ${{ github.event.inputs.sync_listing }}
+          IOS_SYNC_SCREENSHOTS: ${{ github.event.inputs.sync_screenshots }}
         run: python3 scripts/submit_ios_production.py

@@ -4,17 +4,24 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
+import struct
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-import jwt
-import requests
-from cryptography.hazmat.primitives import serialization
+try:
+    import jwt
+    import requests
+    from cryptography.hazmat.primitives import serialization
+except ImportError:  # pragma: no cover - optional for offline unit tests
+    jwt = None  # type: ignore[assignment]
+    requests = None  # type: ignore[assignment]
+    serialization = None  # type: ignore[assignment]
 
 ASC_BASE_URL = "https://api.appstoreconnect.apple.com/v1"
 FINAL_VERSION_STATES = {
@@ -30,6 +37,20 @@ REQUIRED_REVIEW_CONTACT_FIELDS = (
     "contactPhone",
     "contactEmail",
 )
+IOS_SCREENSHOT_SPECS: tuple[tuple[str, str, set[tuple[int, int]]], ...] = (
+    (
+        "iphone_67",
+        "APP_IPHONE_67",
+        {(1260, 2736), (1290, 2796), (1284, 2778), (1320, 2868)},
+    ),
+    (
+        "ipad_pro_129",
+        "APP_IPAD_PRO_3GEN_129",
+        {(2064, 2752), (2048, 2732)},
+    ),
+)
+MAX_SCREENSHOTS_PER_SET = 10
+UPLOAD_POLL_TIMEOUT_SECONDS = 120.0
 
 
 def _decode_private_key(raw_or_b64: str) -> Any:
@@ -217,12 +238,91 @@ def _ensure_version(
     return ver_id, False
 
 
+def validate_ios_png(path: Path, display_type: str, allowed_sizes: set[tuple[int, int]]) -> tuple[bytes, str]:
+    """Validate an App Store PNG screenshot is opaque 24-bit RGB and matches exact dimensions."""
+    raw = path.read_bytes()
+    if len(raw) < 26 or raw[:8] != b"\x89PNG\r\n\x1a\n" or raw[12:16] != b"IHDR":
+        print(f"::error::App Store screenshot {path} is not a valid PNG")
+        sys.exit(1)
+    width, height, bit_depth, color_type = struct.unpack(">IIBB", raw[16:26])
+    if bit_depth != 8 or color_type != 2:
+        print(
+            f"::error::App Store screenshot {path} must be opaque 24-bit RGB PNG "
+            f"(got bit_depth={bit_depth}, color_type={color_type})"
+        )
+        sys.exit(1)
+    if (width, height) not in allowed_sizes and (height, width) not in allowed_sizes:
+        print(
+            f"::error::App Store screenshot {path} has {width}x{height}, "
+            f"expected one of {sorted(allowed_sizes)} for {display_type}"
+        )
+        sys.exit(1)
+    return raw, hashlib.md5(raw).hexdigest()
+
+
+def load_ios_store_listing(
+    repo_root: Path, config: dict[str, Any]
+) -> tuple[dict[str, str], str | None]:
+    """Load and validate iOS App Store listing fields from storeListingFile."""
+    rel_path = str(config.get("storeListingFile") or "").strip()
+    if not rel_path:
+        return {}, None
+    listing_path = repo_root / rel_path
+    if not listing_path.exists():
+        print(f"::notice::iOS storeListingFile not found ({listing_path}); skipping listing sync")
+        return {}, None
+
+    payload = json.loads(listing_path.read_text(encoding="utf-8"))
+    ios_cfg = payload.get("ios") or {}
+    description = str(payload.get("description") or "").strip()
+    subtitle = str(ios_cfg.get("subtitle") or "").strip()
+    promotional_text = str(ios_cfg.get("promotionalText") or "").strip()
+    keywords = str(ios_cfg.get("keywords") or "").strip()
+
+    if description and not (1 <= len(description) <= 4000):
+        print(f"::error::iOS description length {len(description)} outside [1, 4000]")
+        sys.exit(1)
+    if subtitle and not (1 <= len(subtitle) <= 30):
+        print(f"::error::iOS subtitle length {len(subtitle)} outside [1, 30]")
+        sys.exit(1)
+    if promotional_text and len(promotional_text) > 170:
+        print(
+            f"::error::iOS promotionalText length {len(promotional_text)} exceeds 170"
+        )
+        sys.exit(1)
+    if keywords and not (1 <= len(keywords) <= 100):
+        print(f"::error::iOS keywords length {len(keywords)} outside [1, 100]")
+        sys.exit(1)
+
+    version_fields: dict[str, str] = {}
+    if description:
+        version_fields["description"] = description
+    if keywords:
+        version_fields["keywords"] = keywords
+    if promotional_text:
+        version_fields["promotionalText"] = promotional_text
+    return version_fields, (subtitle or None)
+
+
+def _default_upload_chunk(
+    method: str, url: str, headers: dict[str, str], chunk: bytes
+) -> None:
+    """Upload a binary slice directly to Apple's pre-signed URL without ASC auth headers."""
+    resp = requests.request(method, url, data=chunk, headers=headers, timeout=60)
+    if not (200 <= resp.status_code < 300):
+        print(
+            f"::error::Pre-signed screenshot chunk {method} HTTP {resp.status_code}: {resp.text[:300]}"
+        )
+        sys.exit(1)
+
+
 def _ensure_localization(
     client: AscClient,
     ver_id: str,
     locale: str,
     whats_new: str,
     prev_loc_attrs: dict[str, Any],
+    listing_fields: dict[str, str] | None = None,
 ) -> str:
     _, locs_resp = client.request(
         "GET", f"/appStoreVersions/{ver_id}/appStoreVersionLocalizations"
@@ -236,13 +336,17 @@ def _ensure_localization(
         None,
     )
 
+    extra_fields = listing_fields or {}
     fallback_fields = ("description", "keywords", "supportUrl", "marketingUrl")
     if target_loc:
         loc_id = target_loc["id"]
         current_attrs = target_loc.get("attributes") or {}
         patch_attrs: dict[str, Any] = {"whatsNew": whats_new}
+        for key, value in extra_fields.items():
+            if value:
+                patch_attrs[key] = value
         for key in fallback_fields:
-            if not current_attrs.get(key) and prev_loc_attrs.get(key):
+            if key not in patch_attrs and not current_attrs.get(key) and prev_loc_attrs.get(key):
                 patch_attrs[key] = prev_loc_attrs[key]
         client.request(
             "PATCH",
@@ -255,11 +359,14 @@ def _ensure_localization(
                 }
             },
         )
-        print(f"::notice::Updated {locale} localization ({loc_id}) fields={list(patch_attrs.keys())}")
+        print(f"::notice::Updated {locale} localization ({loc_id}) fields={sorted(patch_attrs.keys())}")
     else:
         create_attrs: dict[str, Any] = {"locale": locale, "whatsNew": whats_new}
+        for key, value in extra_fields.items():
+            if value:
+                create_attrs[key] = value
         for key in fallback_fields:
-            if prev_loc_attrs.get(key):
+            if key not in create_attrs and prev_loc_attrs.get(key):
                 create_attrs[key] = prev_loc_attrs[key]
         _, created = client.request(
             "POST",
@@ -299,6 +406,299 @@ def _ensure_localization(
         screenshot_counts[display_type] = len(shots_rel)
     print(f"::notice::Screenshot sets for {locale} ({loc_id}): {json.dumps(screenshot_counts, separators=(',', ':'))}")
     return loc_id
+
+
+def sync_app_info_subtitle(
+    client: AscClient, app_id: str, locale: str, subtitle: str | None
+) -> None:
+    """Update appInfoLocalizations.subtitle on an editable appInfo when changed."""
+    if not subtitle:
+        return
+    _, infos_resp = client.request(
+        "GET", f"/apps/{app_id}/appInfos", params={"limit": 10}
+    )
+    infos = infos_resp.get("data") or []
+    if not infos:
+        return
+
+    editable_info = next(
+        (
+            info
+            for info in infos
+            if (info.get("attributes") or {}).get("appStoreState")
+            == "PREPARE_FOR_SUBMISSION"
+        ),
+        next(
+            (
+                info
+                for info in infos
+                if (info.get("attributes") or {}).get("appStoreState")
+                not in FINAL_VERSION_STATES
+            ),
+            infos[0],
+        ),
+    )
+    info_id = editable_info.get("id")
+    if not info_id:
+        return
+
+    status, locs_resp = client.request(
+        "GET", f"/appInfos/{info_id}/appInfoLocalizations", allow_statuses=(404,)
+    )
+    if status != 200:
+        return
+
+    target = next(
+        (
+            loc
+            for loc in (locs_resp.get("data") or [])
+            if (loc.get("attributes") or {}).get("locale") == locale
+        ),
+        None,
+    )
+    if not target or not target.get("id"):
+        return
+
+    current_subtitle = (target.get("attributes") or {}).get("subtitle")
+    if current_subtitle == subtitle:
+        print(f"::notice::App Store {locale} subtitle already up to date ({subtitle!r})")
+        return
+
+    info_loc_id = target["id"]
+    patch_status, patch_resp = client.request(
+        "PATCH",
+        f"/appInfoLocalizations/{info_loc_id}",
+        json_body={
+            "data": {
+                "type": "appInfoLocalizations",
+                "id": info_loc_id,
+                "attributes": {"subtitle": subtitle},
+            }
+        },
+        allow_statuses=(409, 422),
+    )
+    if 200 <= patch_status < 300:
+        print(
+            f"::notice::Updated App Store {locale} subtitle ({info_loc_id}) -> {subtitle!r}"
+        )
+    else:
+        print(
+            f"::notice::PATCH /appInfoLocalizations/{info_loc_id} HTTP {patch_status}: "
+            f"{_format_asc_errors(patch_resp)}"
+        )
+
+
+def sync_ios_screenshots(
+    client: AscClient,
+    loc_id: str,
+    screenshots_root: Path,
+    *,
+    upload_chunk_fn: Callable[[str, str, dict[str, str], bytes], None] = _default_upload_chunk,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> None:
+    """Idempotently sync iOS/iPad screenshots into App Store Connect without leaving sets empty."""
+    if not screenshots_root.is_dir():
+        print(
+            f"::notice::iOS screenshotsDir not found ({screenshots_root}); skipping screenshot sync"
+        )
+        return
+
+    _, sets_resp = client.request(
+        "GET",
+        f"/appStoreVersionLocalizations/{loc_id}/appScreenshotSets",
+        params={
+            "fields[appScreenshotSets]": "screenshotDisplayType,appScreenshots",
+            "include": "appScreenshots",
+            "limit": 50,
+        },
+        allow_statuses=(404,),
+    )
+    existing_sets: dict[str, dict[str, Any]] = {}
+    for sset in sets_resp.get("data") or []:
+        display_type = (sset.get("attributes") or {}).get("screenshotDisplayType")
+        if display_type:
+            existing_sets[str(display_type)] = sset
+
+    included_shots: dict[str, dict[str, Any]] = {
+        item["id"]: item
+        for item in (sets_resp.get("included") or [])
+        if item.get("type") == "appScreenshots" and item.get("id")
+    }
+
+    for subdir, display_type, allowed_sizes in IOS_SCREENSHOT_SPECS:
+        target_dir = screenshots_root / subdir
+        if not target_dir.is_dir():
+            print(f"::notice::No {subdir} screenshot folder; skipping {display_type}")
+            continue
+        png_paths = sorted(target_dir.glob("*.png"))
+        if not png_paths:
+            print(f"::notice::No PNGs in {target_dir}; skipping {display_type}")
+            continue
+        if len(png_paths) > MAX_SCREENSHOTS_PER_SET:
+            print(
+                f"::error::{display_type} supports at most {MAX_SCREENSHOTS_PER_SET} screenshots, found {len(png_paths)}"
+            )
+            sys.exit(1)
+
+        local_files = [
+            (p, *validate_ios_png(p, display_type, allowed_sizes))
+            for p in png_paths
+        ]
+        local_checksums = [(md5_hex, "COMPLETE") for _, _, md5_hex in local_files]
+
+        sset = existing_sets.get(display_type)
+        if sset is None:
+            _, created_set = client.request(
+                "POST",
+                "/appScreenshotSets",
+                json_body={
+                    "data": {
+                        "type": "appScreenshotSets",
+                        "attributes": {"screenshotDisplayType": display_type},
+                        "relationships": {
+                            "appStoreVersionLocalization": {
+                                "data": {
+                                    "type": "appStoreVersionLocalizations",
+                                    "id": loc_id,
+                                }
+                            }
+                        },
+                    }
+                },
+            )
+            sset = created_set["data"]
+            set_id = sset["id"]
+            existing_rel: list[dict[str, Any]] = []
+            print(f"::notice::Created appScreenshotSet {display_type} ({set_id})")
+        else:
+            set_id = sset["id"]
+            existing_rel = (
+                ((sset.get("relationships") or {}).get("appScreenshots") or {}).get("data")
+                or []
+            )
+
+        existing_ids: list[str] = []
+        existing_states: list[tuple[str, str]] = []
+        for item in existing_rel:
+            sid = str(item.get("id") or "")
+            if not sid:
+                continue
+            existing_ids.append(sid)
+            shot_attrs = (included_shots.get(sid) or {}).get("attributes") or {}
+            md5_val = str(shot_attrs.get("sourceFileChecksum") or "")
+            delivery_state = str(
+                ((shot_attrs.get("assetDeliveryState") or {}).get("state") or "")
+            )
+            existing_states.append((md5_val, delivery_state))
+
+        if existing_states == local_checksums:
+            print(
+                f"::notice::App Store {display_type} screenshots already up to date ({len(local_files)} files); skipping upload"
+            )
+            continue
+
+        overflow = max(0, len(existing_ids) + len(local_files) - MAX_SCREENSHOTS_PER_SET)
+        if overflow > 0:
+            to_trim = existing_ids[-overflow:]
+            existing_ids = existing_ids[:-overflow]
+            for old_id in to_trim:
+                client.request(
+                    "DELETE",
+                    f"/appScreenshots/{old_id}",
+                    allow_statuses=(404, 409),
+                )
+
+        new_ids: list[str] = []
+        for path, raw_bytes, md5_hex in local_files:
+            _, reserved = client.request(
+                "POST",
+                "/appScreenshots",
+                json_body={
+                    "data": {
+                        "type": "appScreenshots",
+                        "attributes": {
+                            "fileName": path.name,
+                            "fileSize": len(raw_bytes),
+                        },
+                        "relationships": {
+                            "appScreenshotSet": {
+                                "data": {"type": "appScreenshotSets", "id": set_id}
+                            }
+                        },
+                    }
+                },
+            )
+            shot_data = reserved["data"]
+            shot_id = shot_data["id"]
+            upload_ops = (shot_data.get("attributes") or {}).get("uploadOperations") or []
+            for op in upload_ops:
+                method = str(op.get("method") or "PUT")
+                url = str(op["url"])
+                offset = int(op.get("offset") or 0)
+                length = int(op.get("length") or len(raw_bytes))
+                req_headers = {
+                    str(h["name"]): str(h["value"])
+                    for h in (op.get("requestHeaders") or [])
+                    if h.get("name") is not None
+                }
+                upload_chunk_fn(method, url, req_headers, raw_bytes[offset : offset + length])
+
+            client.request(
+                "PATCH",
+                f"/appScreenshots/{shot_id}",
+                json_body={
+                    "data": {
+                        "type": "appScreenshots",
+                        "id": shot_id,
+                        "attributes": {
+                            "uploaded": True,
+                            "sourceFileChecksum": md5_hex,
+                        },
+                    }
+                },
+            )
+            new_ids.append(shot_id)
+
+        deadline = time.monotonic() + UPLOAD_POLL_TIMEOUT_SECONDS
+        for shot_id in new_ids:
+            while True:
+                _, shot_resp = client.request("GET", f"/appScreenshots/{shot_id}")
+                delivery = (
+                    (shot_resp.get("data") or {}).get("attributes") or {}
+                ).get("assetDeliveryState") or {}
+                state = str(delivery.get("state") or "")
+                if state == "COMPLETE":
+                    break
+                if state == "FAILED":
+                    errors = delivery.get("errors") or []
+                    print(
+                        f"::error::App Store screenshot {shot_id} failed delivery: {errors}"
+                    )
+                    sys.exit(1)
+                if time.monotonic() >= deadline:
+                    print(
+                        f"::error::Timed out waiting for App Store screenshot {shot_id} processing (state={state})"
+                    )
+                    sys.exit(1)
+                sleep_fn(2.0)
+
+        for old_id in existing_ids:
+            client.request(
+                "DELETE",
+                f"/appScreenshots/{old_id}",
+                allow_statuses=(404, 409),
+            )
+
+        client.request(
+            "PATCH",
+            f"/appScreenshotSets/{set_id}/relationships/appScreenshots",
+            json_body={
+                "data": [{"type": "appScreenshots", "id": sid} for sid in new_ids]
+            },
+        )
+        print(
+            f"::notice::Synced {len(new_ids)} App Store {display_type} screenshots into set {set_id}"
+        )
 
 
 def _resolve_and_attach_build(
@@ -942,6 +1342,10 @@ def main() -> int:
         )
         return 1
 
+    if jwt is None or requests is None or serialization is None:
+        print("::error::Missing required packages: pyjwt cryptography requests")
+        return 1
+
     repo_root = Path(__file__).resolve().parent.parent
     config_path = repo_root / "distribution" / "ios_release.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
@@ -993,6 +1397,14 @@ def main() -> int:
     )
     whats_new = whats_new_override or fallback_whats_new
     review_notes = review_notes_override or str(config["reviewNotes"])
+    sync_listing_flag = os.environ.get("IOS_SYNC_LISTING", "true").strip().lower() != "false"
+    sync_screenshots_flag = (
+        os.environ.get("IOS_SYNC_SCREENSHOTS", "true").strip().lower() != "false"
+    )
+    listing_fields: dict[str, str] = {}
+    subtitle: str | None = None
+    if sync_listing_flag:
+        listing_fields, subtitle = load_ios_store_listing(repo_root, config)
 
     private_key = _decode_private_key(key_raw)
     token = _make_jwt(key_id, issuer_id, private_key)
@@ -1027,7 +1439,15 @@ def main() -> int:
     if already_submitted:
         return 0
 
-    _ensure_localization(client, ver_id, locale, whats_new, prev_loc_attrs)
+    loc_id = _ensure_localization(
+        client, ver_id, locale, whats_new, prev_loc_attrs, listing_fields=listing_fields
+    )
+    if sync_listing_flag:
+        sync_app_info_subtitle(client, app_id, locale, subtitle)
+    if sync_screenshots_flag:
+        rel_shots_dir = str(config.get("screenshotsDir") or "").strip()
+        if rel_shots_dir:
+            sync_ios_screenshots(client, loc_id, repo_root / rel_shots_dir)
     build_id = _resolve_and_attach_build(
         client,
         app_id,
