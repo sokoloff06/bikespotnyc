@@ -43,14 +43,15 @@
     - **Off-Main-Thread Derivation & Atomic Write:** Ensure `${supportDir}/bike_spots.geojson` is seeded via `getInitialGeoJsonUri()`, filter the `FeatureCollection` inside a `compute()` isolate so UI rendering never stutters on the `~25.4 MB` GeoJSON, write to `${supportDir}/<target>.filter.tmp` (`flush: true`), and atomically `rename()` to the final target path (cleaning `.filter.tmp` on error).
     - **Cache Invalidation on Background Sync:** Whenever `syncRemoteSpotsInBackground()` applies a newer remote `bike_spots.geojson`, delete cached `bike_spots_corrals.geojson` and `bike_spots_racks.geojson` before emitting `onSpotsUpdated`.
   - **In-Place Source Update:** Switching filters calls `await map.setStyleSourceProperty('spots', 'data', uri)`, keeping Mapbox clustering, camera position/zoom/bearing, and layer bindings intact.
-- **Distinct `spots-singles` Visual Styling & Accessible Hit Target Layer:**
+- **Distinct `spots-singles` Visual Styling & Native `TapInteraction` Touch Tolerance:**
   - **`spots-singles` (`CircleLayer`, `filter: ['!', ['has', 'point_count']]`):**
     - Use Mapbox style expressions matching `'Bike Corral'` (`['any', ['==', ['get', 'program'], 'Bike Corral'], ['==', ['get', 'racktype'], 'Bike Corral']]`):
-      - **Bike Corrals:** emerald fill **`#007A52`**, **`circleRadius: 11.0`**, crisp white stroke **`#FFFFFF`** (`circleStrokeWidth: 2.0`).
-      - **Sidewalk Racks:** brand blue fill **`#0056B3`**, **`circleRadius: 8.0`**, crisp white stroke **`#FFFFFF`** (`circleStrokeWidth: 2.0`).
-  - **`spots-singles-hit` (`CircleLayer`, `filter: ['!', ['has', 'point_count']]`):**
-    - Added immediately after `spots-singles` on source `'spots'` with **`circleRadius: defaultTargetPlatform == TargetPlatform.android ? 24.0 : 22.0`** (`circleRadius: 22` -> `44` pt diameter on iOS; `24` -> `48` dp diameter on Android), **`circleOpacity: 0.0`**, and `circleStrokeOpacity: 0.0`.
-    - Bind `TapInteraction` (`interactionID: 'single-spot-tap'`) to `FeaturesetDescriptor(layerId: 'spots-singles-hit')` so cyclists reliably trigger `ParkingSpot.fromJson(feature.properties)` and `_navigateToDetails(parkingSpot)` within a `>=44x44` pt iOS / `>=48x48` dp Android hit target.
+      - **Bike Corrals:** calm sage-emerald fill **`#13795B`**, **`circleRadius: 10.5`** (`13.5` when selected), crisp white halo **`#FFFFFF`** (`circleStrokeWidth: 2.0`, `3.5` when selected).
+      - **Sidewalk Racks:** calm brand blue fill **`#1E63B5`**, **`circleRadius: 7.5`** (`10.5` when selected), crisp white halo **`#FFFFFF`** (`circleStrokeWidth: 2.0`, `3.5` when selected).
+  - **Direct Layer `TapInteraction` with `radius` Tolerance (No `0.0`-Opacity Hit Layers):**
+    - Do **not** bind `TapInteraction` to `0.0`-opacity `CircleLayer`s (Mapbox GL Native skips render/query buckets when `circleOpacity == 0.0` and `circleStrokeOpacity == 0.0`).
+    - Bind `TapInteraction` (`interactionID: 'spots-cluster-tap'`) directly to `FeaturesetDescriptor(layerId: 'spots-cluster')` with `radius: 8.0` Android / `6.0` iOS, zooming via `getGeoJsonClusterExpansionZoom` + `easeTo`.
+    - Bind `TapInteraction` (`interactionID: 'single-spot-tap'`) directly to `FeaturesetDescriptor(layerId: 'spots-singles')` with `radius: 16.5` Android / `14.5` iOS (`>=44x44` pt iOS / `>=48x48` dp Android effective touch target), opening the inline `SpotDetailsSheet` (`_selectSpot`).
 - **Happy Path & Platform Behavior (`SpotFilterBar`):**
   - Mount `SpotFilterBar` (`lib/features/map/widgets/spot_filter_bar.dart`) in a top `SafeArea(bottom: false)` inside `ParkingMapScreen`'s `Scaffold` body `Stack` (below the outer `_buildLoadingIndicator()` barrier).
   - Horizontal `SingleChildScrollView(scrollDirection: Axis.horizontal)` containing the 3 filter pills (**All**, **Bike Corrals**, **Sidewalk Racks**).
@@ -63,10 +64,10 @@
   - **Remote Sync While Filtered:** When `onSpotsUpdated` fires while `_activeFilter != SpotFilter.all`, `ParkingMapScreen` resolves `getGeoJsonUriForFilter(_activeFilter)` (rebuilding from the freshly synced `bike_spots.geojson`) rather than overwriting `"spots"` with the unfiltered `All` URI.
   - **No-Op Re-Tap:** Tapping the already-selected filter pill is a no-op and does not fire duplicate `map_filter_changed` events.
 - **Accessibility Requirements (for `flutter_a11y_agent` review):**
-  - **Tap Targets:** Every pill in `SpotFilterBar` enforces `>=44x44` pt (iOS) / `>=48x48` dp (Android), and `spots-singles-hit` enforces `circleRadius: 22` iOS (`44pt` diameter) / `24` Android (`48dp` diameter).
-  - **High-Contrast Surface & Text (`>=4.5:1` AA):**
-    - Unselected pill uses an opaque high-contrast surface (`#FFFFFF` with `#111827` text & border in light mode; `#1C1C1E` with `#F9FAFB` text & border in dark mode).
-    - Selected pill uses **`#0056B3`** (`All` / `Sidewalk Racks`) or **`#006B47`** (`Bike Corrals`) with `#FFFFFF` text (both exceed `4.5:1` AA contrast with white).
+  - **Tap Targets:** Every pill in `SpotFilterBar` enforces `>=44x44` pt (iOS) / `>=48x48` dp (Android), and `spots-singles` `TapInteraction` `radius` (`14.5` iOS / `16.5` Android) enforces `>=44pt` / `>=48dp` effective touch targets.
+  - **Calm Frosted Surface & Text (`>=4.5:1` AA):**
+    - Unselected pill uses a frosted surface (`#F2FFFFFF` with `#1E293B` text & `#E2E8F0` hairline border in light mode; `#F01E293B` with `#F1F5F9` text & `#334155` hairline border in dark mode).
+    - Selected pill uses **`#1E63B5`** (`All` / `Sidewalk Racks`) or **`#13795B`** (`Bike Corrals`) with `#FFFFFF` text (both exceed `4.5:1` AA contrast with white).
   - **Semantics:** Wrap each pill in `MergeSemantics` + `Semantics(button: true, selected: isSelected, label: filter.semanticsLabel)`.
   - **Dynamic Text Scaling:** Horizontal `SingleChildScrollView` renders without overflow or clipped labels at `2.0x` text scaling on a `320x480` viewport.
 

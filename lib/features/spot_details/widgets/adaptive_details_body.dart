@@ -1,4 +1,5 @@
 import 'package:bikespotnyc/core/models/parking_spot.dart';
+import 'package:bikespotnyc/features/spot_details/street_metadata_formatter.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -36,6 +37,12 @@ class AdaptiveDetailsBody extends StatelessWidget {
         ? cupertinoTheme!.textTheme.textStyle
         : materialTheme!.textTheme.bodyLarge;
 
+    final secondaryStyle = bodyStyle?.copyWith(
+      color: isIOS
+          ? CupertinoColors.secondaryLabel.resolveFrom(context)
+          : materialTheme!.colorScheme.onSurfaceVariant,
+    );
+
     final fallbackBackground = isIOS
         ? CupertinoColors.secondarySystemBackground.resolveFrom(context)
         : materialTheme!.colorScheme.surfaceContainerHighest;
@@ -43,49 +50,72 @@ class AdaptiveDetailsBody extends StatelessWidget {
         ? CupertinoColors.secondaryLabel.resolveFrom(context)
         : materialTheme!.colorScheme.onSurfaceVariant;
 
-    final imageWidget = Image.asset(
-      parkingSpot.rackType.imagePath,
-      height: 200,
-      width: double.infinity,
-      fit: BoxFit.cover,
-      semanticLabel: '${parkingSpot.rackType.displayName} bicycle rack photo',
-      errorBuilder: (context, error, stackTrace) {
-        debugPrint(
-          'Failed to load rack image (${parkingSpot.rackType.imagePath}): $error',
-        );
-        return Semantics(
-          container: true,
-          image: true,
-          label: 'Rack photo unavailable',
-          child: Container(
-            height: 200,
-            width: double.infinity,
-            color: fallbackBackground,
-            child: Icon(
-              Icons.image_not_supported,
-              size: 100,
-              color: fallbackIconColor,
-            ),
-          ),
-        );
-      },
+    final title = StreetMetadataFormatter.primaryTitle(parkingSpot);
+    final crossStreets = StreetMetadataFormatter.crossStreetSubtitle(
+      parkingSpot,
+    );
+    final neighborhood = StreetMetadataFormatter.neighborhoodLine(parkingSpot);
+    final installYear = StreetMetadataFormatter.installYear(parkingSpot);
+    final showSecondarySiteId = StreetMetadataFormatter.showsSecondarySiteId(
+      parkingSpot,
     );
 
-    final navigateButton = Semantics(
-      hint: 'Opens map selection for directions',
-      child: isIOS
-          ? CupertinoButton.filled(
-              minimumSize: const Size(120, 44),
-              onPressed: onNavigatePressed,
-              child: const Text('Navigate'),
-            )
-          : ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                minimumSize: const Size(120, 48),
+    final imageWidget = ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Image.asset(
+        parkingSpot.rackType.imagePath,
+        height: 200,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        excludeFromSemantics: true,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          return Semantics(
+            container: true,
+            image: true,
+            label: '${parkingSpot.rackType.displayName} bicycle rack photo',
+            child: child,
+          );
+        },
+        errorBuilder: (context, error, stackTrace) {
+          debugPrint(
+            'Failed to load rack image (${parkingSpot.rackType.imagePath}): $error',
+          );
+          return Semantics(
+            container: true,
+            image: true,
+            label: 'Rack photo unavailable',
+            child: Container(
+              height: 200,
+              width: double.infinity,
+              color: fallbackBackground,
+              child: Icon(
+                Icons.image_not_supported,
+                size: 100,
+                color: fallbackIconColor,
               ),
-              onPressed: onNavigatePressed,
-              child: const Text('Navigate'),
             ),
+          );
+        },
+      ),
+    );
+
+    final navigateButton = MergeSemantics(
+      child: Semantics(
+        hint: 'Opens map selection for directions',
+        child: isIOS
+            ? CupertinoButton.filled(
+                minimumSize: const Size(120, 44),
+                onPressed: onNavigatePressed,
+                child: const Text('Navigate'),
+              )
+            : ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size(120, 48),
+                ),
+                onPressed: onNavigatePressed,
+                child: const Text('Navigate'),
+              ),
+      ),
     );
 
     return SafeArea(
@@ -97,18 +127,35 @@ class AdaptiveDetailsBody extends StatelessWidget {
             children: [
               Semantics(
                 header: true,
-                label: 'Site ID ${parkingSpot.siteId}',
-                child: Text(parkingSpot.siteId, style: titleStyle),
+                excludeSemantics: true,
+                label: title == parkingSpot.siteId
+                    ? 'Site ID ${parkingSpot.siteId}'
+                    : title,
+                child: Text(title, style: titleStyle),
               ),
+              if (crossStreets != null && crossStreets.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(crossStreets, style: secondaryStyle),
+              ],
               const SizedBox(height: 16),
               imageWidget,
               const SizedBox(height: 16),
-              Text('Borough: ${parkingSpot.borough}', style: bodyStyle),
-              const SizedBox(height: 8),
+              if (neighborhood.isNotEmpty) ...[
+                Text('Area: $neighborhood', style: bodyStyle),
+                const SizedBox(height: 8),
+              ],
               Text(
                 'Rack Type: ${parkingSpot.rackType.displayName}',
                 style: bodyStyle,
               ),
+              if (installYear != null) ...[
+                const SizedBox(height: 8),
+                Text('Installed: $installYear', style: secondaryStyle),
+              ],
+              if (showSecondarySiteId) ...[
+                const SizedBox(height: 8),
+                Text('Site ID: ${parkingSpot.siteId}', style: secondaryStyle),
+              ],
               const SizedBox(height: 32),
               Center(child: navigateButton),
             ],
