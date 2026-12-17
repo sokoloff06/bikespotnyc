@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -58,6 +59,17 @@ class PlayClient:
         sys.exit(1)
 
 
+def _parse_pubspec_version(repo_root: Path) -> tuple[str | None, int | None]:
+    pubspec_path = repo_root / "pubspec.yaml"
+    if not pubspec_path.exists():
+        return None, None
+    for line in pubspec_path.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"^version:\s*([^\s+#]+)\+(\d+)", line.strip())
+        if match:
+            return match.group(1), int(match.group(2))
+    return None, None
+
+
 def main() -> int:
     sa_raw = os.environ.get("DEPLOY_SERVICE_ACCOUNT_JSON", "")
     if not sa_raw.strip():
@@ -70,13 +82,34 @@ def main() -> int:
     package_name = str(config["packageName"])
     track_override = os.environ.get("PLAY_TRACK", "").strip()
     vc_override = os.environ.get("PLAY_VERSION_CODE", "").strip()
+    release_name_override = os.environ.get("PLAY_RELEASE_NAME", "").strip()
+    whats_new_override = os.environ.get("PLAY_WHATS_NEW", "").strip()
+
+    cfg_vc = int(config["versionCode"])
+    cfg_name = str(config.get("releaseName", "1.2.0"))
+    pubspec_name, pubspec_vc = _parse_pubspec_version(repo_root)
+
+    if pubspec_vc is not None and pubspec_vc > cfg_vc:
+        print(
+            f"::notice::pubspec.yaml version {pubspec_name}+{pubspec_vc} superseded distribution/play_release.json ({cfg_name}+{cfg_vc}); using pubspec.yaml defaults"
+        )
+        default_vc = pubspec_vc
+        default_name = pubspec_name or cfg_name
+    else:
+        default_vc = cfg_vc
+        default_name = cfg_name
 
     track = track_override or str(config.get("track", "production"))
-    target_vc = int(vc_override) if vc_override else int(config["versionCode"])
-    release_name = str(config.get("releaseName", "1.2.0"))
+    target_vc = int(vc_override) if vc_override else default_vc
+    release_name = release_name_override or default_name
     status_val = str(config.get("status", "completed"))
     locale = str(config.get("locale", "en-US"))
-    whats_new = (repo_root / str(config["whatsNewFile"])).read_text(encoding="utf-8").strip()
+    whats_new = whats_new_override or (
+        (repo_root / str(config["whatsNewFile"])).read_text(encoding="utf-8").strip()
+    )
+    if len(whats_new) > 500:
+        print(f"::error::Google Play release notes exceed 500 characters ({len(whats_new)} chars)")
+        return 1
 
     sa_info = _load_service_account_info(sa_raw)
     creds = service_account.Credentials.from_service_account_info(

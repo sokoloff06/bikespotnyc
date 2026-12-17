@@ -75,23 +75,25 @@ flutter run --dart-define-from-file=api_keys.json
 flutter analyze
 flutter test
 ```
-The automated test suite covers `25` unit, widget, and accessibility tests across `test/core/` and `test/features/`.
+The automated test suite covers `78` unit, widget, and accessibility tests across `test/core/` and `test/features/`.
 
 ## Release & CI/CD
 
-- **Gitflow:** Feature and fix branches (`feature/*`, `fix/*`) target `develop`; production releases promote `develop` to `master`.
-- **Android CI/CD ([.github/workflows/android_build.yml](./.github/workflows/android_build.yml)):**
-  - Pull requests and pushes to `master` touching `android/**`, `lib/**`, `.github/workflows/android_build.yml`, or `pubspec.yaml` run `flutter pub get`, `flutter analyze`, `flutter test`, and build a signed release `.aab`.
-  - Pushes to `master` automatically publish the signed `.aab` (`status: completed`) to Google Play's `internal` testing track via `r0adkll/upload-google-play@v1` (using `distribution/whatsnew/whatsnew-en-US`).
-  - **Zero-Rebuild Production Promotion ([.github/workflows/play_promote_production.yml](./.github/workflows/play_promote_production.yml)):** Updates `distribution/play_release.json` or runs [scripts/promote_play_production.py](./scripts/promote_play_production.py) on `ubuntu-latest` to promote an already-uploaded `internal` bundle directly to `production` via the Google Play Developer Publishing API without rebuilding the `.aab`.
-- **iOS CI/CD ([.github/workflows/ios_build.yml](./.github/workflows/ios_build.yml)):**
-  - Built via Swift Package Manager (`Runner.xcodeproj` / `Runner.xcworkspace`) with `ITSAppUsesNonExemptEncryption = false` in `ios/Runner/Info.plist` for zero-click TestFlight distribution.
-  - Pull requests and pushes to `master` touching `ios/**`, `lib/**`, `.github/workflows/ios_build.yml`, or `pubspec.yaml` (plus manual `workflow_dispatch`) run `flutter analyze`, `flutter test`, activate `flutterfire_cli`, and build an unsigned release `.xcarchive` via `flutter build ipa --release --no-codesign`.
-  - Pushes to `master` (and `workflow_dispatch`) export and upload directly to App Store Connect (`6753570808`) / TestFlight via Xcode Cloud Signing (`ios/Runner/ExportOptions.plist`), using GitHub Secrets `GOOGLE_SERVICE_INFO_PLIST_BASE64`, `APP_STORE_CONNECT_API_KEY_P8`, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, and `API_KEYS_JSON_BASE64`. See [docs/specs/ios-odm-linker.md](./docs/specs/ios-odm-linker.md) for Xcode linker and On-Device Measurement guardrails.
-  - **Zero-Rebuild App Store Submission ([.github/workflows/ios_appstore_release.yml](./.github/workflows/ios_appstore_release.yml)):** Updates `distribution/ios_release.json` or runs [scripts/submit_ios_production.py](./scripts/submit_ios_production.py) on `ubuntu-latest` to attach a tested TestFlight build, populate `whatsNew` / review metadata / age rating declarations, and submit to Apple App Store Review via the App Store Connect API without rebuilding the `.ipa`.
+See **[docs/release-flow.md](./docs/release-flow.md)** for the full step-by-step release runbook.
+
+1. **`develop -> master`:** Pre-stage `pubspec.yaml` (`X.Y.Z+N`), `distribution/whatsnew/whatsnew-en-US` (`<=500` chars), `distribution/play_release.json`, and `distribution/ios_release.json` on `develop`, run `flutter analyze` and `flutter test`, then merge `--no-ff` to `master`.
+2. **`internal track`:**
+   - **Android ([.github/workflows/android_build.yml](./.github/workflows/android_build.yml)):** Runs `flutter analyze`, `flutter test`, builds a signed `.aab`, reads `releaseName` from `pubspec.yaml`, and publishes (`status: completed`) to Google Play's `internal` track with `distribution/whatsnew/whatsnew-en-US`.
+   - **iOS ([.github/workflows/ios_build.yml](./.github/workflows/ios_build.yml)):** Runs `flutter analyze`, `flutter test`, activates `flutterfire_cli`, archives `--no-codesign`, strips unbound Google XCFramework signatures, and Cloud-Signs/uploads to TestFlight (`ITSAppUsesNonExemptEncryption = false` for 1-click internal testing). See [docs/specs/ios-odm-linker.md](./docs/specs/ios-odm-linker.md) for Xcode linker guardrails.
+3. **`store info`:** Run [`.github/workflows/ios_appstore_release.yml`](./.github/workflows/ios_appstore_release.yml) via `workflow_dispatch` on `master` with `mode=prepare_only` to populate TestFlight `"What to Test"`, App Store listing/`whatsNew`, build attachment, review notes, and age-rating declarations without submitting (and optionally `play_promote_production.yml` with `track=internal` for Play note updates).
+4. **`testing`:** Validate both internal/TestFlight builds before promoting.
+5. **`promote` (separate `workflow_dispatch` CI run, zero new commits/merges):**
+   - **Android ([.github/workflows/play_promote_production.yml](./.github/workflows/play_promote_production.yml)):** Run via `workflow_dispatch` (`track=production`) on `master` to promote the already-uploaded `internal` bundle to `production` via [scripts/promote_play_production.py](./scripts/promote_play_production.py).
+   - **iOS ([.github/workflows/ios_appstore_release.yml](./.github/workflows/ios_appstore_release.yml)):** Run via `workflow_dispatch` (`mode=submit_for_review`) on `master` to submit the tested TestFlight build to Apple App Store Review via [scripts/submit_ios_production.py](./scripts/submit_ios_production.py).
 
 ## Further Documentation
 
+- [Canonical 5-Stage Release Flow](./docs/release-flow.md)
 - [Architecture Blueprint](./blueprint.md)
 - [Engineering & Gitflow Guide](./AGENTS.md)
 - [Product & Growth Roadmap](./docs/roadmap.md)

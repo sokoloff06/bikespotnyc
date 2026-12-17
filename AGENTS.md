@@ -27,9 +27,10 @@ Any feature adding user interactions must document new events and parameters in 
 
 ## 4. Multi-Agent Structure & Conventions
 - `AGENTS.md`: Engineering, architecture, and Gitflow source of truth (this file).
+- `docs/release-flow.md`: Canonical 5-stage release and zero-commit CI/CD promotion runbook (`develop -> master -> internal/TestFlight -> store info -> testing -> workflow_dispatch promote`).
 - `docs/roadmap.md`: Prioritized product & growth roadmap (`Now` / `Next` / `Later`) backed by GA4, Google Ads, App Store / Play Console reviews, and Crashlytics / Play Vitals evidence.
 - `docs/specs/<feature-slug>.md`: Self-contained implementation contract (copied from `docs/specs/_template.md`) for parallel feature development.
-- `.agents/agents/` & `.agents/skills/`: Specialist agents (`product-strategist`, `growth-analyst`) and operational playbooks (`bikespot-growth`, `bikespot-ads-ops`).
+- `.agents/agents/` & `.agents/skills/`: Specialist agents (`product-strategist`, `growth-analyst`) and operational playbooks (`bikespot-release`, `bikespot-growth`, `bikespot-ads-ops`).
 
 ### Parallel Development Rules
 - **Avoid merge collisions in `lib/features/map/parking_map_screen.dart`:** Do not run multiple concurrent feature branches that heavily edit `lib/features/map/parking_map_screen.dart`. Extract new capabilities into `lib/features/<feature>/` and shared services into `lib/core/` (such as `lib/core/analytics/analytics_service.dart`) so parallel worktrees touch isolated directories.
@@ -48,7 +49,7 @@ Any feature adding user interactions must document new events and parameters in 
 - **iOS ODM Verification & `AdSupport` Guardrails (`Xcode 26.3` + `iOS 26.3.1` Universal Simulator + `flutterfire_cli 1.5.0`):** Build **ad-hoc signed** (`flutter build ios --simulator --debug --dart-define-from-file=api_keys.json`, omitting `--no-codesign` so Simulator Keychain entitlements do not fail with `-34018`), run `xcrun simctl uninstall booted com.visokolov.bikespotnyc` before install, launch with `-FIRDebugEnabled`, and capture OSLog with `--level debug` to verify `[I-ACS023278]` (`GoogleAdsOnDeviceConversion 3.8.0`), `_psmvalue_gads` (`[I-ACS023087]`), and `_fx` (`_fxs = psm_gads` HTTP `204`). Keep `AdSupport.framework` unlinked until `P2.9` adds `ATTrackingManager` + App Store Privacy `"Used for Tracking"` (Guideline `5.1.2`; `[I-ACS044002]` is expected and harmless to ODM), and **never** set `FIREBASE_ANALYTICS_WITHOUT_ADID=true` (strips `GoogleAdsOnDeviceConversion`).
 - **Never** read, print, log, or stage secret or credential files: `api_keys.json`, `.env*`, `android/app/google-services.json`, `ios/Runner/GoogleService-Info.plist`, `github-play-deploy-service-account-key.json`, or `*.txt` keystore/API key files.
 
-## 6. Repo-Specific Gitflow & CI Warning (`feature/* -> develop -> master`)
+## 6. Repo-Specific Gitflow, CI & 5-Stage Release Flow (`feature/* -> develop -> master`)
 - **Branch & Worktree Isolation:** The primary checkout `/Users/homac/bikespotnyc` tracks `develop` (and holds local untracked assets such as `promo_videos/`). Never edit, commit, or switch branches inside `/Users/homac/bikespotnyc`. Perform all edits, tests, commits, and merges inside a dedicated worktree off `origin/develop`, e.g. `/tmp/bikespotnyc-wt-<slug>` on branch `feature/<slug>` or `fix/<slug>`.
 - **Explicit Staging Only:** Always stage exact file paths (`git add path/to/file`). Never run `git add .`, `git add -A`, `git add -u`, or `git commit -a`.
 - **Merging into `develop` from a Worktree:** Because the primary checkout keeps `develop` checked out, Git prevents checking out `develop` directly in another worktree. Merge using a detached `origin/develop` HEAD:
@@ -59,3 +60,9 @@ Any feature adding user interactions must document new events and parameters in 
   git push origin HEAD:develop
   ```
 - **CI Deploy Warning (`master`):** This repository's production branch is `master` (not `main`). Pushing changes touching `android/**`, `lib/**`, `.github/workflows/android_build.yml`, or `pubspec.yaml` to `master` triggers `.github/workflows/android_build.yml` (`flutter analyze`, `flutter test`, signed `.aab` build, and `status: completed` publish to Google Play's `internal` track). Pushing changes touching `ios/**`, `lib/**`, `.github/workflows/ios_build.yml`, or `pubspec.yaml` to `master` triggers `.github/workflows/ios_build.yml` (`flutter analyze`, `flutter test`, Xcode archive, and Cloud-Signed TestFlight upload using `ios/Runner/ExportOptions.plist`). Only promote code changes from `develop` to `master` when bumping `version` (`+N`) in `pubspec.yaml` for a release or when explicitly approved by the user.
+- **Canonical 5-Stage Release Flow ([docs/release-flow.md](./docs/release-flow.md), skill `bikespot-release`):**
+  1. `develop -> master`: Pre-stage `pubspec.yaml`, `distribution/whatsnew/whatsnew-en-US` (`<=500` chars), `distribution/play_release.json`, and `distribution/ios_release.json` (`"buildId": ""`) on `develop` before merging `--no-ff` to `master`.
+  2. `internal track`: Wait for `android_build.yml` (Play `internal`) and `ios_build.yml` (TestFlight `VALID`) to finish.
+  3. `store info`: Dispatch `ios_appstore_release.yml` on `master` with `mode=prepare_only` (populates TestFlight `"What to Test"`, App Store listing/`whatsNew`, build attachment, review detail, and Nov 2026 `ageRatingDeclaration` booleans without submitting) and optionally `play_promote_production.yml` (`track=internal`) if tweaking Android notes.
+  4. `testing`: Pause for explicit user sign-off on Play `internal` and TestFlight builds.
+  5. `promote as separate CI run`: Trigger `workflow_dispatch` on `master` for `play_promote_production.yml` (`track=production`) and `ios_appstore_release.yml` (`mode=submit_for_review`) with **zero new commits, merges, or binary rebuilds**.

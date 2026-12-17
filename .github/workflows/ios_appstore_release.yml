@@ -1,27 +1,35 @@
 name: iOS App Store Production Release
 
 on:
-  push:
-    branches:
-      - master
-    paths:
-      - 'distribution/ios_release.json'
-      - 'scripts/submit_ios_production.py'
-      - '.github/workflows/ios_appstore_release.yml'
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'prepare_only sets TestFlight & App Store metadata/build without submitting; submit_for_review also submits to Apple Review'
+        type: choice
+        options:
+          - submit_for_review
+          - prepare_only
+        default: 'submit_for_review'
       version_string:
-        description: 'Optional App Store versionString override (defaults to distribution/ios_release.json)'
+        description: 'Optional App Store versionString override (defaults to pubspec.yaml / distribution/ios_release.json)'
         required: false
         type: string
       build_version:
-        description: 'Optional build number override (defaults to distribution/ios_release.json)'
+        description: 'Optional TestFlight build number override (defaults to pubspec.yaml / distribution/ios_release.json)'
+        required: false
+        type: string
+      whats_new:
+        description: 'Optional What is New / What to Test override (defaults to distribution/ios_release.json)'
+        required: false
+        type: string
+      review_notes:
+        description: 'Optional App Review notes override (defaults to distribution/ios_release.json)'
         required: false
         type: string
 
 jobs:
   submit_app_store:
-    name: Submit iOS Version to App Store Review
+    name: Prepare or Submit iOS Version to App Store Review
     runs-on: ubuntu-latest
 
     steps:
@@ -36,11 +44,14 @@ jobs:
       - name: Install App Store Connect API dependencies
         run: python3 -m pip install --no-cache-dir pyjwt cryptography requests
 
-      - name: Complete metadata and submit iOS release for review
+      - name: Complete metadata and prepare or submit iOS release
         env:
           APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          IOS_MODE: ${{ github.event.inputs.mode }}
           IOS_VERSION_STRING: ${{ github.event.inputs.version_string }}
           IOS_BUILD_VERSION: ${{ github.event.inputs.build_version }}
+          IOS_WHATS_NEW: ${{ github.event.inputs.whats_new }}
+          IOS_REVIEW_NOTES: ${{ github.event.inputs.review_notes }}
         run: python3 scripts/submit_ios_production.py
