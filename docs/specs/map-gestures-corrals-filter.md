@@ -3,8 +3,8 @@
 - **Slug:** `map-gestures-corrals-filter`
 - **Roadmap ID:** `DEV-P2-2` (`P2.2`)
 - **Owner / Strategist:** `product-strategist`
-- **Status:** `In Progress (Wave 2)`
-- **Target Module(s):** `lib/core/models/spot_filter.dart`, `lib/core/data/spots_repository.dart`, `lib/core/analytics/analytics_service.dart`, `lib/features/map/parking_map_screen.dart`, `lib/features/map/widgets/spot_filter_bar.dart`, `test/`
+- **Status:** `Implemented on develop (Wave 2)`
+- **Target Module(s):** `lib/core/models/spot_filter.dart`, `lib/core/data/spots_repository.dart`, `lib/core/analytics/analytics_service.dart`, `lib/features/map/parking_map_screen.dart`, `lib/features/map/widgets/{spot_filter_bar,map_zoom_controls,map_status_banner,adaptive_fab}.dart`, `test/`
 
 ---
 
@@ -78,12 +78,16 @@ Designed for **0% UI-file conflict** with Wave 2 `DEV-P1-1` (`lib/features/revie
 - **Create:**
   - `lib/core/models/spot_filter.dart` (`SpotFilter` enum, `wireValue`, `label`, `semanticsLabel`, and `isBikeCorralFeature` / `matchesProperties` predicate)
   - `lib/features/map/widgets/spot_filter_bar.dart` (accessible top `SafeArea` horizontal `SingleChildScrollView` pill bar)
-  - `test/core/spots_repository_filter_test.dart` (unit tests for `SpotFilter` predicate, `getGeoJsonUriForFilter` isolate derivation, cache hit, `.filter.tmp` failure cleanup, concurrent deduplication, and invalidation on `syncRemoteSpotsInBackground()`)
-  - `test/features/map/spot_filter_bar_a11y_test.dart` (iOS & Android light/dark widget tests, selection & no-op callbacks, `MergeSemantics` `selected` assertions, `2.0x` text scale at `320x480`, and `androidTapTargetGuideline` / `iOSTapTargetGuideline` / `labeledTapTargetGuideline` / `textContrastGuideline`)
+  - `lib/features/map/widgets/map_zoom_controls.dart` (single-pointer WCAG 2.5.1 `+` / `-` zoom buttons)
+  - `lib/features/map/widgets/map_status_banner.dart` (dismissible `Semantics(liveRegion: true)` status/error banner)
+  - `test/core/spots_repository_filter_test.dart` (`12` unit tests for `SpotFilter` predicate, `getGeoJsonUriForFilter` `Isolate.run` derivation across real `assets/spots.geojson` `837` / `35,975` split, cache hit, `.filter.tmp` failure cleanup, concurrent deduplication, and invalidation on `syncRemoteSpotsInBackground()`)
+  - `test/features/map/spot_filter_bar_a11y_test.dart` (`9` widget & WCAG accessibility tests for `SpotFilterBar`, `MapZoomControls`, `MapStatusBanner`, `AdaptiveFab`, cluster/marker contrast, and `2.0x` `@ 320x480`)
+  - `test/features/map/parking_map_screen_a11y_test.dart` (`4` screen-level tests for loading focus/semantics isolation, `Tab` traversal + keyboard activation order, and `2.0x` `@ 320x480` / `480x320` safe-area non-overlap)
 - **Modify:**
-  - `lib/core/data/spots_repository.dart` (add `getGeoJsonUriForFilter(SpotFilter filter)`, isolate derivation + `.filter.tmp` atomic rename, and derived-file invalidation when remote sync updates `bike_spots.geojson`)
+  - `lib/core/data/spots_repository.dart` (add `getGeoJsonUriForFilter(SpotFilter filter)`, `Isolate.run` derivation + `.filter.tmp` atomic rename, generation guard, and derived-file invalidation when remote sync updates `bike_spots.geojson`)
   - `lib/core/analytics/analytics_service.dart` (add `logMapFilterChanged({required String filter})` — additive method only)
-  - `lib/features/map/parking_map_screen.dart` (enable gestures keeping `pitchEnabled: false`, apply `spots-singles` expression styling + `spots-singles-hit` tap layer, render `SpotFilterBar`, adjust compass `marginTop`, swap `"spots"` URI on filter tap & filter-aware `onSpotsUpdated`, log `map_filter_changed`)
+  - `lib/features/map/parking_map_screen.dart` (enable gestures keeping `pitchEnabled: false`, apply `spots-singles` expression styling + `spots-singles-hit` & `spots-cluster-hit` tap layers + `#0F4C5C` cluster strokes, render `SpotFilterBar`, `MapZoomControls`, and `MapStatusBanner`, adjust compass `marginTop`, enforce deterministic `FocusTraversalGroup`/`OrdinalSortKey` ordering and loading focus/semantics isolation, swap `"spots"` URI on filter tap & filter-aware `onSpotsUpdated`, log `map_filter_changed`)
+  - `lib/features/map/widgets/adaptive_fab.dart` (landscape `SafeArea` padding offsets, `>=3:1` borders, explicit `focusColor`)
   - `test/core/analytics_service_test.dart` (add assertion verifying `logMapFilterChanged(filter: ...)` emits `'map_filter_changed'` with `{'filter': ...}`)
 - **Do Not Touch (Conflict Guard):**
   - Do not modify `lib/main.dart`, `pubspec.yaml`, or `lib/features/review_prompt/` (reserved for `DEV-P1-1` in Wave 2).
@@ -103,9 +107,9 @@ Emitted strictly via `AnalyticsService` on user tap (never inside `Widget.build(
 ---
 
 ## 5. Verification Plan
-- [ ] `flutter analyze` passes with zero errors or warnings.
-- [ ] `flutter test` passes (`25` baseline tests + new `DEV-P2-2` filter repository, `SpotFilterBar` widget/a11y, and analytics tests).
-- [ ] Verified in `flutter_a11y_agent` review (confirming `>=44x44` pt iOS / `>=48x48` dp Android pill tap targets, `#0056B3` / `#006B47` white-text AA contrast, `MergeSemantics` selected flags, and `2.0x` text scale at `320x480`).
+- [x] `flutter analyze` passes with zero errors or warnings (`No issues found!`).
+- [x] `flutter test` passes (`78/78` total suite tests including `12` in `spots_repository_filter_test.dart`, `9` in `spot_filter_bar_a11y_test.dart`, `4` in `parking_map_screen_a11y_test.dart`, and `analytics_service_test.dart`).
+- [x] Verified in `flutter_a11y_agent` review (`0` remaining MUST-FIX or SHOULD-FIX issues; confirms `>=44x44` pt iOS / `>=48x48` dp Android pill, cluster, zoom & pin hit targets, `#0056B3` / `#006B47` / `#0F4C5C` contrast, single-pointer `MapZoomControls`, `MergeSemantics` selected flags, loading focus/semantics trap, and `2.0x` text scale at `320x480`).
 - [ ] Manual verification checklist:
   - On iOS Simulator & Android Emulator: verify rotate, double-tap zoom in, two-finger double-tap zoom out, quick zoom, and pinch-pan work smoothly while 3D pitch remains locked.
   - Toggle **All** -> **Bike Corrals** -> **Sidewalk Racks** offline and online: confirm camera viewport stays fixed, cluster `point_count` bubbles reflect filtered counts (`837` corrals / `35,975` sidewalk racks), emerald `#007A52` corrals (`r=11`) stand out visually from `#0056B3` racks (`r=8`), compass clears `SpotFilterBar` when rotated, enlarged `spots-singles-hit` opens `ParkingSpotDetails` reliably, and GA4 DebugView logs `map_filter_changed`.

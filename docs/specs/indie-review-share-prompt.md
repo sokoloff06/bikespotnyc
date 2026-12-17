@@ -3,7 +3,7 @@
 - **Slug:** `indie-review-share-prompt`
 - **Roadmap IDs:** `DEV-P1-1` + `MKT-P1-1`
 - **Owner / Strategist:** `product-strategist`
-- **Status:** `In Progress (Wave 2)` *(decoupled from `parking_map_screen.dart` and `parking_spot_details.dart` via `lib/main.dart` observer + `AnalyticsSink` so Wave 2 runs in parallel with `DEV-P2-2`)*
+- **Status:** `Implemented on develop (Wave 2)` *(decoupled from `parking_map_screen.dart` and `parking_spot_details.dart` via `lib/main.dart` observer + `AnalyticsSink` alongside `DEV-P2-2`)*
 - **Target Module(s):** `lib/features/review_prompt/`, `lib/core/analytics/analytics_service.dart`, `lib/main.dart`, `pubspec.yaml`, `test/features/review_prompt/`
 
 ---
@@ -20,9 +20,9 @@
 ## 2. User Experience & Acceptance Criteria
 - **Dependencies:** Add `in_app_review`, `firebase_remote_config`, and `share_plus` to `pubspec.yaml` in the Wave 2 implementation branch (preserve the active `origin/develop` `version:` string untouched until release promotion).
 - **Remote Config Experiment (`MKT-P1-1`):**
-  - Parameter key: `review_prompt_variant` (in-app default: `"off"`).
-  - Experiment split configured in Firebase Remote Config: **`50%` `"off"` (control)** vs. **`50%` `"after_2_navs"` (treatment)**.
-  - Fetch & activate asynchronously during app startup (`fetchAndActivate()` with safe timeout / non-blocking catch) so cold start is never delayed.
+  - Parameter key: `review_prompt_variant` (compiled in-app default: `"after_2_navs"`, so offline/unconfigured clients remain eligible; Remote Config `control` / `off` suppresses the modal).
+  - Experiment split configured in Firebase Remote Config (`scratch/remoteconfig_review_prompt.json`): **`50%` `"control"`** vs. **`50%` `"after_2_navs"` (baseline/treatment)**.
+  - Fetch & activate asynchronously during app startup (`fetchAndActivate()` with bounded 3s timeout / non-blocking catch) so cold start is never delayed.
 - **Trigger, Frequency Caps & Happy Path (Decoupled Architecture):**
   1. **Track Navigation Milestone via `ReviewPromptNavigationSink`:** Register `ReviewPromptNavigationSink` (implementing `AnalyticsSink`) in `AnalyticsService` inside `lib/main.dart`. Whenever `AnalyticsService.logNavigationStarted` dispatches `'navigation'`, `ReviewPromptNavigationSink` asynchronously invokes `ReviewPromptService.recordNavigation()` (incrementing `SharedPreferences` integer `review_prompt_nav_count`) **without touching `ParkingSpotDetails` and without delaying external Maps launch**. Non-`'navigation'` events (`parking_details`, `map_filter_changed`, `review_prompt_shown`, `review_prompt_action`) are ignored.
   2. **Lifecycle Trigger (`AppLifecycleState.resumed`) via `ReviewPromptObserver`:** `ReviewPromptObserver` (`WidgetsBindingObserver` initialized in `lib/main.dart` with `GlobalKey<NavigatorState>` attached to `CupertinoApp.navigatorKey` / `MaterialApp.navigatorKey`) evaluates eligibility on `didChangeAppLifecycleState(AppLifecycleState.resumed)` (e.g., returning from Apple/Google Maps or on next app open):
@@ -95,11 +95,11 @@ Events emit strictly through `AnalyticsService` on presentation/tap callbacks â€
 ---
 
 ## 5. Verification Plan
-- [ ] `flutter analyze` passes with zero errors or warnings.
-- [ ] `flutter test` passes:
-  - Service unit tests: `variant == "off"` suppresses prompt; `nav_count < 2` suppresses prompt; `nav_count >= 2` + `"after_2_navs"` shows once; `90`-day cooldown blocks prompt until day `90`; max `2`/yr cap blocks 3rd prompt within `365` days; concurrent `resumed` events cannot double-trigger.
-  - Observer & sink tests: `ReviewPromptNavigationSink` increments nav count on `'navigation'` only (ignoring `'parking_details'` and `'map_filter_changed'`); `ReviewPromptObserver` shows prompt via `GlobalKey<NavigatorState>` on `AppLifecycleState.resumed`.
-  - Dialog widget tests: iOS (`Cupertino`) & Android (`Material`) prompt rendering, non-gated indie copy, **Share with a Cyclist** passes both `https://apps.apple.com/us/app/id6753570808` and `https://play.google.com/store/apps/details?id=com.visokolov.bikespotnyc`, `Rate` / `Share` / `Not Now` callbacks, analytics assertions (`review_prompt_shown` & `review_prompt_action`), `2.0x` text scale overflow check, and accessibility checks (`androidTapTargetGuideline`, `iOSTapTargetGuideline`, `labeledTapTargetGuideline`, `textContrastGuideline`).
-- [ ] Verified in `flutter_a11y_agent` review.
+- [x] `flutter analyze` passes with zero errors or warnings (`No issues found!`).
+- [x] `flutter test` passes (`78/78` total suite tests including `10` in `review_prompt_service_test.dart` and `15` in `review_prompt_dialog_test.dart`):
+  - Service unit tests: `variant == "control"`/`"off"` suppresses prompt; `nav_count < 2` suppresses prompt; `nav_count >= 2` + `"after_2_navs"` shows once; `90`-day cooldown blocks prompt until day `90`; max `2`/yr cap blocks 3rd prompt within `365` days; permanent `"Don't ask again"` opt-out persisted; concurrent `resumed` events cannot double-trigger.
+  - Observer & sink tests: `ReviewPromptNavigationSink` increments nav count on `'navigation'` only (ignoring `'parking_details'` and `'map_filter_changed'`); `ReviewPromptObserver` shows prompt via `GlobalKey<NavigatorState>` on `AppLifecycleState.resumed` and defers when another `PopupRoute` is active.
+  - Dialog widget tests: iOS (`Cupertino`) & Android (`Material`) prompt rendering, non-gated indie copy, **Share with a Cyclist** passes both `https://apps.apple.com/us/app/id6753570808` and `https://play.google.com/store/apps/details?id=com.visokolov.bikespotnyc`, `Rate` / `Share` / `Not now` / `Don't ask again` callbacks, analytics assertions (`review_prompt_shown` & `review_prompt_action`), `SemanticsRole.dialog` + `Tab`/`Escape` focus restoration, `2.0x` text scale overflow & scrollbar checks in light & dark modes, and accessibility checks (`androidTapTargetGuideline`, `iOSTapTargetGuideline`, `labeledTapTargetGuideline`, `textContrastGuideline`).
+- [x] Verified in `flutter_a11y_agent` review (`0` remaining MUST-FIX or SHOULD-FIX issues).
 - [ ] Manual verification checklist:
   - On iOS Simulator & Android Emulator: navigate twice -> background & resume app -> verify prompt appears only on resume (`AppLifecycleState.resumed`) -> verify **Share with a Cyclist** opens native share sheet with both App Store and Play Store links, **Rate BikeSpot** triggers `InAppReview`, **Not Now** enforces cooldown; test Remote Config `"off"` override suppresses prompt; verify GA4 DebugView receives `review_prompt_shown` and `review_prompt_action`.
