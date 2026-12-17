@@ -171,6 +171,15 @@ def sync_play_listing(
     print(f"::notice::Synced Google Play listing ({locale}): title={title!r}")
 
 
+def play_image_path(edit_id: str, locale: str, image_type: str) -> str:
+    """Return the Android Publisher v3 edits.images path for list/deleteall/upload.
+
+    Google nests image resources under the listing locale:
+    ``/edits/{editId}/listings/{language}/{imageType}`` (there is no ``/images/`` segment).
+    """
+    return f"/edits/{edit_id}/listings/{locale}/{image_type}"
+
+
 def sync_play_screenshots(
     client: Any, repo_root: Path, config: dict[str, Any], edit_id: str, locale: str
 ) -> None:
@@ -194,16 +203,14 @@ def sync_play_screenshots(
     validated = [validate_play_png(p) for p in png_paths]
     local_sha256s = [sha for _, sha in validated]
 
-    status, existing_resp = client.request(
-        "GET",
-        f"/edits/{edit_id}/images/{locale}/phoneScreenshots",
-        allow_statuses=(404,),
-    )
-    existing_sha256s = (
-        [str(img.get("sha256") or "") for img in (existing_resp.get("images") or [])]
-        if status == 200
-        else []
-    )
+    images_path = play_image_path(edit_id, locale, "phoneScreenshots")
+
+    # Never tolerate a 404 here: a silently-empty list would skip deleteall and
+    # append new screenshots on top of the live set.
+    _, existing_resp = client.request("GET", images_path)
+    existing_sha256s = [
+        str(img.get("sha256") or "") for img in (existing_resp.get("images") or [])
+    ]
     if existing_sha256s == local_sha256s:
         print(
             f"::notice::Play phoneScreenshots ({locale}) already up to date ({len(png_paths)} images); skipping upload"
@@ -211,16 +218,12 @@ def sync_play_screenshots(
         return
 
     if existing_sha256s:
-        client.request(
-            "DELETE",
-            f"/edits/{edit_id}/images/{locale}/phoneScreenshots",
-            allow_statuses=(404,),
-        )
+        client.request("DELETE", images_path, allow_statuses=(404,))
 
     for path, (raw_bytes, _) in zip(png_paths, validated):
         client.request(
             "POST",
-            f"/edits/{edit_id}/images/{locale}/phoneScreenshots",
+            images_path,
             params={"uploadType": "media"},
             data=raw_bytes,
             headers={"Content-Type": "image/png"},
