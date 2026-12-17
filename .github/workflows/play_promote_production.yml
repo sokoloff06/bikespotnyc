@@ -1,27 +1,27 @@
 name: Google Play Production Promotion
 
 on:
-  push:
-    branches:
-      - master
-    paths:
-      - 'distribution/play_release.json'
-      - 'distribution/whatsnew/**'
-      - 'scripts/promote_play_production.py'
-      - '.github/workflows/play_promote_production.yml'
   workflow_dispatch:
     inputs:
-      version_code:
-        description: 'Optional existing Google Play versionCode override'
-        required: false
-        type: string
       track:
-        description: 'Target Google Play track'
+        description: 'Target Google Play track (production to promote; internal to update internal release notes)'
         type: choice
         options:
           - production
           - internal
         default: 'production'
+      version_code:
+        description: 'Optional existing versionCode override (defaults to latest in pubspec.yaml / distribution/play_release.json)'
+        required: false
+        type: string
+      release_name:
+        description: 'Optional releaseName override (defaults to pubspec.yaml / distribution/play_release.json)'
+        required: false
+        type: string
+      whats_new:
+        description: 'Optional en-US release notes override (<=500 chars; defaults to distribution/whatsnew/whatsnew-en-US)'
+        required: false
+        type: string
 
 jobs:
   promote_play:
@@ -43,6 +43,8 @@ jobs:
       - name: Promote bundle and commit Play Store release
         env:
           DEPLOY_SERVICE_ACCOUNT_JSON: ${{ secrets.DEPLOY_SERVICE_ACCOUNT_JSON }}
-          PLAY_VERSION_CODE: ${{ github.event.inputs.version_code }}
           PLAY_TRACK: ${{ github.event.inputs.track }}
+          PLAY_VERSION_CODE: ${{ github.event.inputs.version_code }}
+          PLAY_RELEASE_NAME: ${{ github.event.inputs.release_name }}
+          PLAY_WHATS_NEW: ${{ github.event.inputs.whats_new }}
         run: python3 scripts/promote_play_production.py
