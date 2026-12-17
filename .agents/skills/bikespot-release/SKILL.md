@@ -34,3 +34,8 @@ Follow [docs/release-flow.md](../../../docs/release-flow.md) as the complete ste
      - `ios_appstore_release.yml` with `mode=submit_for_review`
    - Use `gh workflow run`, `curl ... /dispatches` (with `$GITHUB_TOKEN`), or ask the user to trigger **Run workflow** in GitHub Actions UI if no GitHub auth exists locally.
    - Verify completion via `/check-runs/<job_id>/annotations` and `app-store-connect` MCP `list_app_store_versions` (`WAITING_FOR_REVIEW`).
+
+## Release Notes Voice (Friendly Indie Style)
+- **Solo indie NYC cyclist voice:** Write warmly and directly (`"I"`, `"you"`, plain text, friendly opener and sign-off like `"Safe rides out there!"`). Avoid corporate boilerplate or *"Bug fixes and performance improvements"*.
+- **Rider benefits only:** Translate changes into real NYC riding moments (instant map load underground/offline, clearer curb-side readability in dark mode). **Never** mention internal telemetry, analytics, attribution, or SDK/code plumbing.
+- **Store limits & approval:** Keep `distribution/whatsnew/whatsnew-en-US` strictly `<= 500` characters (sync the same friendly notes to `distribution/ios_release.json` `"whatsNew"`), and present the drafted copy with exact character count to the user for approval before releasing or updating store notes.

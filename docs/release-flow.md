@@ -40,6 +40,15 @@ Stage these files in your release branch on `develop`:
 
 > **Note:** Both `scripts/promote_play_production.py` and `scripts/submit_ios_production.py` compare `pubspec.yaml` against `distribution/*_release.json` and automatically prefer `pubspec.yaml` if its build number is higher, and also accept optional `workflow_dispatch` inputs if notes or build numbers need last-minute overrides without committing.
 
+### 2a. Release Notes Style Guide (Friendly Indie Voice)
+- **Persona & Tone:** Write as a solo indie developer and fellow NYC cyclist talking directly to riders (`"I"`, `"you"` — warm, conversational, humble, and practical, matching [ReviewPromptDialog](../lib/features/review_prompt/review_prompt_dialog.dart)). Never use corporate or generic boilerplate (*"We are pleased to announce..."*, *"Performance, reliability, and analytics improvements"*).
+- **Rider Moments Over Engineering Plumbing:** Frame every point around real NYC riding situations (loading immediately with zero bars outside a subway station, easier curb-side reading in bright sun or night rides, spotting street corrals faster). **Never** expose internal telemetry, attribution, or SDK implementation details in user-facing notes (no *"analytics tap tracking"*, *"conversion measurement linkage"*, *"GeoJSON atomic rename"*, or *"Isolate"*).
+- **Formatting & Store Limits:**
+  - Use plain text only (no Markdown `**bold**` or URLs, which render literally in App Store and Google Play release notes).
+  - **Google Play (`distribution/whatsnew/whatsnew-en-US`):** Strictly **`<= 500` characters** (aim for `280–450` chars: a short warm opener, 2–3 concise rider-benefit bullets, and a friendly sign-off such as `"Safe rides out there!"`).
+  - **Apple App Store & TestFlight (`distribution/ios_release.json` `"whatsNew"`):** Reuse the same `<= 500`-char copy (or lightly expand up to `~650` chars if helpful, well under Apple's `4,000`-char limit). Keep `"reviewNotes"` factual and instructional for Apple App Review testers.
+- **User Approval Step:** Draft the friendly indie release notes (reporting the exact character count) and share them with the user for approval before finalizing a release or updating live store notes.
+
 ### 3. Run Mandatory Quality Checks
 Inside `/tmp/bikespotnyc-wt-release-<X.Y.Z>`:
 ```sh
