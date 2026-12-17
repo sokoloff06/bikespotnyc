@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:bikespotnyc/core/analytics/analytics_service.dart';
 import 'package:bikespotnyc/core/data/spots_repository.dart';
 import 'package:bikespotnyc/core/models/parking_spot.dart';
+import 'package:bikespotnyc/core/models/spot_filter.dart';
 import 'package:bikespotnyc/features/map/widgets/adaptive_fab.dart';
+import 'package:bikespotnyc/features/map/widgets/spot_filter_bar.dart';
 import 'package:bikespotnyc/features/spot_details/parking_spot_details.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
@@ -35,13 +37,32 @@ class ParkingMapScreen extends StatefulWidget {
 
 class _ParkingMapScreenState extends State<ParkingMapScreen> {
   static const String _spotsSourceId = 'spots';
+  static const String _spotsSinglesLayerId = 'spots-singles';
+  static const String _spotsSinglesHitLayerId = 'spots-singles-hit';
+  static const List<Object> _isBikeCorralExpression = <Object>[
+    'any',
+    <Object>[
+      '==',
+      <Object>['get', 'program'],
+      'Bike Corral',
+    ],
+    <Object>[
+      '==',
+      <Object>['get', 'racktype'],
+      'Bike Corral',
+    ],
+  ];
 
+  final GlobalKey _filterBarKey = GlobalKey();
   final mapbox.Position _nycCenter = mapbox.Position(-74.0060, 40.7128);
   late final SpotsRepository _spotsRepository;
   late final AnalyticsService _analyticsService;
 
   mapbox.MapboxMap? _mapboxMap;
   Position? _currentPosition;
+  SpotFilter _activeFilter = SpotFilter.all;
+  int _filterRequestToken = 0;
+  double? _lastCompassMarginTop;
   bool _isLoading = true;
   StreamSubscription<Position>? _positionStreamSubscription;
   StreamSubscription<String>? _spotsUpdatedSubscription;
@@ -51,7 +72,8 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     super.initState();
     const accessToken = String.fromEnvironment('MAPBOX_ACCESS_TOKEN');
     mapbox.MapboxOptions.setAccessToken(accessToken);
-    _spotsRepository = widget.spotsRepository ?? context.read<SpotsRepository>();
+    _spotsRepository =
+        widget.spotsRepository ?? context.read<SpotsRepository>();
     _analyticsService =
         widget.analyticsService ?? context.read<AnalyticsService>();
     _setupLocation();
@@ -63,6 +85,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     _positionStreamSubscription?.cancel();
     _mapboxMap?.dispose();
     _mapboxMap = null;
+    _lastCompassMarginTop = null;
     super.dispose();
   }
 
@@ -148,19 +171,74 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     Navigator.push(context, route);
   }
 
+  void _scheduleCompassMarginSync() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_syncCompassMargin());
+    });
+  }
+
+  Future<void> _syncCompassMargin() async {
+    if (!mounted) return;
+    final map = _mapboxMap;
+    if (map == null) return;
+
+    final renderObject = _filterBarKey.currentContext?.findRenderObject();
+    final filterBarHeight = renderObject is RenderBox && renderObject.hasSize
+        ? renderObject.size.height
+        : (defaultTargetPlatform == TargetPlatform.iOS ? 60.0 : 64.0);
+    final topSafeInset = MediaQuery.paddingOf(context).top;
+
+    // iOS Mapbox OrnamentsManager offsets margins from safeAreaLayoutGuide,
+    // while Android offsets from the top edge of MapView.
+    final targetMarginTop = defaultTargetPlatform == TargetPlatform.android
+        ? topSafeInset + filterBarHeight + 8.0
+        : filterBarHeight + 8.0;
+
+    if (_lastCompassMarginTop == targetMarginTop) return;
+    _lastCompassMarginTop = targetMarginTop;
+    try {
+      await map.compass.updateSettings(
+        mapbox.CompassSettings(marginTop: targetMarginTop),
+      );
+    } catch (error) {
+      debugPrint('Error updating compass margin: $error');
+    }
+  }
+
+  Future<void> _onFilterSelected(SpotFilter filter) async {
+    if (filter == _activeFilter) return;
+    setState(() {
+      _activeFilter = filter;
+    });
+    unawaited(_analyticsService.logMapFilterChanged(filter: filter.wireValue));
+    await _applyFilterToMap(filter);
+  }
+
+  Future<void> _applyFilterToMap(SpotFilter filter) async {
+    final requestToken = ++_filterRequestToken;
+    try {
+      final uri = await _spotsRepository.getGeoJsonUriForFilter(filter);
+      final map = _mapboxMap;
+      if (!mounted ||
+          map == null ||
+          requestToken != _filterRequestToken ||
+          _activeFilter != filter) {
+        return;
+      }
+      await map.setStyleSourceProperty(_spotsSourceId, 'data', uri);
+    } catch (error) {
+      debugPrint('Error applying spot filter ${filter.wireValue}: $error');
+    }
+  }
+
   Future<void> _onMapCreated(mapbox.MapboxMap mapboxMap) async {
     _mapboxMap = mapboxMap;
     mapboxMap.attribution.updateSettings(
       mapbox.AttributionSettings(enabled: false),
     );
-    mapboxMap.scaleBar.updateSettings(
-      mapbox.ScaleBarSettings(enabled: false),
-    );
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      mapboxMap.compass.updateSettings(
-        mapbox.CompassSettings(marginTop: 100),
-      );
-    }
+    mapboxMap.scaleBar.updateSettings(mapbox.ScaleBarSettings(enabled: false));
+    await _syncCompassMargin();
+    if (!mounted || _mapboxMap == null) return;
     mapboxMap.location.updateSettings(
       mapbox.LocationComponentSettings(
         enabled: true,
@@ -177,6 +255,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _scheduleCompassMarginSync();
     final mapWidget = mapbox.MapWidget(
       key: const ValueKey('mapboxMap'),
       styleUri: mapbox.MapboxStyles.MAPBOX_STREETS,
@@ -196,6 +275,21 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
           body: Stack(
             children: [
               mapWidget,
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: SafeArea(
+                  bottom: false,
+                  child: KeyedSubtree(
+                    key: _filterBarKey,
+                    child: SpotFilterBar(
+                      selectedFilter: _activeFilter,
+                      onFilterSelected: _onFilterSelected,
+                    ),
+                  ),
+                ),
+              ),
               if (isIOS) AdaptiveFab(onPressed: _centerOnUser),
             ],
           ),
@@ -215,7 +309,10 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
       _isLoading = true;
     });
 
-    final initialUri = await _spotsRepository.getInitialGeoJsonUri();
+    final initialFilter = _activeFilter;
+    final initialUri = await _spotsRepository.getGeoJsonUriForFilter(
+      initialFilter,
+    );
     if (!mounted || _mapboxMap == null) return;
 
     await _mapboxMap!.addSource(
@@ -266,34 +363,57 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     // Unclustered points
     await _mapboxMap!.addLayer(
       mapbox.CircleLayer(
-        id: 'spots-singles',
+        id: _spotsSinglesLayerId,
         sourceId: _spotsSourceId,
         filter: [
           '!',
           ['has', 'point_count'],
         ],
-        circleColor: Colors.blue.toARGB32(),
-        circleRadius: 8,
-        circleStrokeWidth: 2,
-        circleStrokeColor: const Color.fromARGB(255, 0, 0, 0).toARGB32(),
+        circleColorExpression: [
+          'case',
+          _isBikeCorralExpression,
+          '#007A52',
+          '#0056B3',
+        ],
+        circleRadiusExpression: ['case', _isBikeCorralExpression, 11.0, 8.0],
+        circleStrokeWidth: 2.0,
+        circleStrokeColor: Colors.white.toARGB32(),
+      ),
+    );
+    if (!mounted || _mapboxMap == null) return;
+
+    // Enlarged transparent hit target layer for accessible single-spot taps.
+    await _mapboxMap!.addLayer(
+      mapbox.CircleLayer(
+        id: _spotsSinglesHitLayerId,
+        sourceId: _spotsSourceId,
+        filter: [
+          '!',
+          ['has', 'point_count'],
+        ],
+        circleRadius: defaultTargetPlatform == TargetPlatform.android
+            ? 24.0
+            : 22.0,
+        circleOpacity: 0.0,
+        circleStrokeOpacity: 0.0,
       ),
     );
     if (!mounted || _mapboxMap == null) return;
 
     _mapboxMap!.gestures.updateSettings(
       mapbox.GesturesSettings(
-        rotateEnabled: false,
-        doubleTapToZoomInEnabled: false,
-        doubleTouchToZoomOutEnabled: false,
-        quickZoomEnabled: false,
+        rotateEnabled: true,
+        doubleTapToZoomInEnabled: true,
+        doubleTouchToZoomOutEnabled: true,
+        quickZoomEnabled: true,
         pitchEnabled: false,
-        pinchPanEnabled: false,
+        pinchPanEnabled: true,
       ),
     );
 
     _mapboxMap!.addInteraction(
       mapbox.TapInteraction(
-        mapbox.FeaturesetDescriptor(layerId: 'spots-singles'),
+        mapbox.FeaturesetDescriptor(layerId: _spotsSinglesHitLayerId),
         (feature, context) {
           if (!mounted) return;
           final parkingSpot = ParkingSpot.fromJson(feature.properties);
@@ -384,8 +504,24 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     ) async {
       final map = _mapboxMap;
       if (!mounted || map == null) return;
+      final activeFilter = _activeFilter;
+      final requestToken = ++_filterRequestToken;
       try {
-        await map.setStyleSourceProperty(_spotsSourceId, 'data', updatedUri);
+        final uriToApply = activeFilter == SpotFilter.all
+            ? updatedUri
+            : await _spotsRepository.getGeoJsonUriForFilter(activeFilter);
+        final currentMap = _mapboxMap;
+        if (!mounted ||
+            currentMap == null ||
+            requestToken != _filterRequestToken ||
+            _activeFilter != activeFilter) {
+          return;
+        }
+        await currentMap.setStyleSourceProperty(
+          _spotsSourceId,
+          'data',
+          uriToApply,
+        );
       } catch (error) {
         debugPrint('Error updating spots GeoJSON source: $error');
       }
