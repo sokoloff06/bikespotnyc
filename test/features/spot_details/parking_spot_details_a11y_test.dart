@@ -56,9 +56,10 @@ void main() {
             await tester.pumpAndSettle();
 
             final siteIdSemantics = tester.getSemantics(
-              find.text(testSpot.siteId),
+              find.bySemanticsLabel('Site ID ${testSpot.siteId}'),
             );
             expect(siteIdSemantics.flagsCollection.isHeader, isTrue);
+            expect(siteIdSemantics.label, 'Site ID ${testSpot.siteId}');
 
             await expectLater(
               tester,
@@ -99,9 +100,10 @@ void main() {
             await tester.pumpAndSettle();
 
             final siteIdSemantics = tester.getSemantics(
-              find.text(testSpot.siteId),
+              find.bySemanticsLabel('Site ID ${testSpot.siteId}'),
             );
             expect(siteIdSemantics.flagsCollection.isHeader, isTrue);
+            expect(siteIdSemantics.label, 'Site ID ${testSpot.siteId}');
 
             await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
             await expectLater(
@@ -318,6 +320,7 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(tester.takeException(), isNull);
+          expect(find.bySemanticsLabel('Back'), findsOneWidget);
           await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
           await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
           await expectLater(tester, meetsGuideline(textContrastGuideline));

@@ -4,6 +4,7 @@ import 'dart:ui' show Tristate;
 import 'package:bikespotnyc/core/models/spot_filter.dart';
 import 'package:bikespotnyc/features/map/parking_map_screen.dart';
 import 'package:bikespotnyc/features/map/widgets/adaptive_fab.dart';
+import 'package:bikespotnyc/features/map/widgets/map_overlay_style.dart';
 import 'package:bikespotnyc/features/map/widgets/map_status_banner.dart';
 import 'package:bikespotnyc/features/map/widgets/map_zoom_controls.dart';
 import 'package:bikespotnyc/features/map/widgets/spot_filter_bar.dart';
@@ -295,68 +296,62 @@ void main() {
           greaterThanOrEqualTo(4.5),
         );
 
+        // Soft hairline borders and white cluster halo replace harsh black borders.
+        expect(SpotFilterBar.lightBorderColor, MapOverlayStyle.lightBorder);
+        expect(SpotFilterBar.darkBorderColor, MapOverlayStyle.darkBorder);
+        expect(ParkingMapScreen.clusterHaloColor, Colors.white);
+
         // Filter pill marker dot contrast (>= 3.0:1 non-text AA).
         expect(
           _contrastRatio(
             SpotFilterBar.lightSurfaceColor,
-            const Color(0xFF007A52),
+            MapOverlayStyle.corralGreen,
           ),
           greaterThanOrEqualTo(3.0),
         );
         expect(
           _contrastRatio(
             SpotFilterBar.darkSurfaceColor,
-            const Color(0xFF34D399),
+            MapOverlayStyle.darkCorralGreen,
           ),
           greaterThanOrEqualTo(3.0),
         );
         expect(
           _contrastRatio(
             SpotFilterBar.lightSurfaceColor,
-            const Color(0xFF0056B3),
+            MapOverlayStyle.brandBlue,
           ),
           greaterThanOrEqualTo(3.0),
         );
         expect(
           _contrastRatio(
             SpotFilterBar.darkSurfaceColor,
-            const Color(0xFF66B2FF),
+            MapOverlayStyle.darkAccentBlue,
           ),
           greaterThanOrEqualTo(3.0),
         );
 
-        // Map single spot fills against white stroke (>= 4.5:1).
+        // Map single spot fills against white halo stroke (>= 4.5:1).
         expect(
-          _contrastRatio(const Color(0xFF007A52), Colors.white),
+          _contrastRatio(
+            ParkingMapScreen.singleCorralColor,
+            ParkingMapScreen.clusterHaloColor,
+          ),
           greaterThanOrEqualTo(4.5),
         );
         expect(
-          _contrastRatio(const Color(0xFF0056B3), Colors.white),
+          _contrastRatio(
+            ParkingMapScreen.singleRackColor,
+            ParkingMapScreen.clusterHaloColor,
+          ),
           greaterThanOrEqualTo(4.5),
         );
 
-        // Map cluster stroke (#0F4C5C) against light tiles and lighter buckets (>= 3.0:1).
-        const clusterLight = Color(0xFFB4E1D7);
-        const clusterMid = Color(0xFF82C3C0);
-        const clusterDark = Color(0xFF4D8EA6);
-        expect(
-          _contrastRatio(ParkingMapScreen.clusterStrokeColor, Colors.white),
-          greaterThanOrEqualTo(3.0),
-        );
-        expect(
-          _contrastRatio(ParkingMapScreen.clusterStrokeColor, clusterLight),
-          greaterThanOrEqualTo(3.0),
-        );
-        expect(
-          _contrastRatio(ParkingMapScreen.clusterStrokeColor, clusterMid),
-          greaterThanOrEqualTo(3.0),
-        );
-
-        // Map cluster count text (black) against all 3 cluster fill buckets (>= 4.5:1 AA).
+        // Map cluster count text (#0F172A) against all 3 calm cluster fill buckets (>= 4.5:1 AA).
         for (final bucketFill in <Color>[
-          clusterLight,
-          clusterMid,
-          clusterDark,
+          ParkingMapScreen.clusterSmallColor,
+          ParkingMapScreen.clusterMediumColor,
+          ParkingMapScreen.clusterLargeColor,
         ]) {
           expect(
             _contrastRatio(ParkingMapScreen.clusterCountTextColor, bucketFill),
@@ -364,20 +359,13 @@ void main() {
           );
         }
 
-        // Zoom controls, AdaptiveFab iOS, and StatusBanner surfaces/borders.
+        // Zoom controls, AdaptiveFab, and StatusBanner surfaces & secondary text contrast.
         expect(
           _contrastRatio(
             MapZoomControls.lightSurfaceColor,
             MapZoomControls.lightForegroundColor,
           ),
           greaterThanOrEqualTo(4.5),
-        );
-        expect(
-          _contrastRatio(
-            MapZoomControls.lightSurfaceColor,
-            MapZoomControls.lightBorderColor,
-          ),
-          greaterThanOrEqualTo(3.0),
         );
         expect(
           _contrastRatio(
@@ -388,24 +376,17 @@ void main() {
         );
         expect(
           _contrastRatio(
-            MapZoomControls.darkSurfaceColor,
-            MapZoomControls.darkBorderColor,
+            MapOverlayStyle.lightSurface,
+            MapOverlayStyle.lightSecondaryForeground,
           ),
-          greaterThanOrEqualTo(3.0),
+          greaterThanOrEqualTo(4.5),
         );
         expect(
           _contrastRatio(
-            AdaptiveFab.lightSurfaceColor,
-            AdaptiveFab.lightBorderColor,
+            MapOverlayStyle.darkSurface,
+            MapOverlayStyle.darkSecondaryForeground,
           ),
-          greaterThanOrEqualTo(3.0),
-        );
-        expect(
-          _contrastRatio(
-            AdaptiveFab.darkSurfaceColor,
-            AdaptiveFab.darkBorderColor,
-          ),
-          greaterThanOrEqualTo(3.0),
+          greaterThanOrEqualTo(4.5),
         );
         expect(
           _contrastRatio(
@@ -420,6 +401,20 @@ void main() {
             MapStatusBanner.darkForegroundColor,
           ),
           greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          _contrastRatio(
+            AdaptiveFab.lightSurfaceColor,
+            MapOverlayStyle.brandBlue,
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+        expect(
+          _contrastRatio(
+            AdaptiveFab.darkSurfaceColor,
+            MapOverlayStyle.darkAccentBlue,
+          ),
+          greaterThanOrEqualTo(3.0),
         );
       },
     );

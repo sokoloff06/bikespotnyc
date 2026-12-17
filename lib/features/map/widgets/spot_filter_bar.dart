@@ -1,4 +1,5 @@
 import 'package:bikespotnyc/core/models/spot_filter.dart';
+import 'package:bikespotnyc/features/map/widgets/map_overlay_style.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -7,23 +8,29 @@ import 'package:flutter/material.dart';
 
 /// Accessible horizontal filter pill bar for toggling NYC parking spot types.
 class SpotFilterBar extends StatelessWidget {
-  /// High-contrast primary brand fill for selected `All` and `Sidewalk Racks`.
-  static const Color selectedPrimaryColor = Color(0xFF0056B3);
+  /// Calm brand blue fill for selected `All` and `Sidewalk Racks`.
+  static const Color selectedPrimaryColor = MapOverlayStyle.brandBlue;
 
-  /// High-contrast emerald fill for selected `Bike Corrals` (clears 4.5:1 AA).
-  static const Color selectedCorralColor = Color(0xFF006B47);
+  /// Calm sage-emerald fill for selected `Bike Corrals` (clears 4.5:1 AA).
+  static const Color selectedCorralColor = MapOverlayStyle.corralGreen;
 
-  /// Unselected light pill surface color.
-  static const Color lightSurfaceColor = Color(0xFFFFFFFF);
+  /// Soft translucent light pill surface color.
+  static const Color lightSurfaceColor = MapOverlayStyle.lightSurface;
 
-  /// Unselected light pill text and border color.
-  static const Color lightForegroundColor = Color(0xFF111827);
+  /// Light pill text color.
+  static const Color lightForegroundColor = MapOverlayStyle.lightForeground;
 
-  /// Unselected dark pill surface color.
-  static const Color darkSurfaceColor = Color(0xFF1C1C1E);
+  /// Subtle hairline border color for unselected light pills.
+  static const Color lightBorderColor = MapOverlayStyle.lightBorder;
 
-  /// Unselected dark pill text and border color.
-  static const Color darkForegroundColor = Color(0xFFF9FAFB);
+  /// Soft translucent dark pill surface color.
+  static const Color darkSurfaceColor = MapOverlayStyle.darkSurface;
+
+  /// Dark pill text color.
+  static const Color darkForegroundColor = MapOverlayStyle.darkForeground;
+
+  /// Subtle hairline border color for unselected dark pills.
+  static const Color darkBorderColor = MapOverlayStyle.darkBorder;
 
   /// Currently selected parking spot filter.
   final SpotFilter selectedFilter;
@@ -41,11 +48,7 @@ class SpotFilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
-    final brightness = isIOS
-        ? (CupertinoTheme.maybeBrightnessOf(context) ??
-              Theme.of(context).brightness)
-        : Theme.of(context).brightness;
-    final isDark = brightness == Brightness.dark;
+    final isDark = MapOverlayStyle.isDark(context);
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -115,10 +118,14 @@ class _SpotFilterPill extends StatelessWidget {
         return null;
       case SpotFilter.corralsOnly:
         if (isSelected) return Colors.white;
-        return isDark ? const Color(0xFF34D399) : const Color(0xFF007A52);
+        return isDark
+            ? MapOverlayStyle.darkCorralGreen
+            : MapOverlayStyle.corralGreen;
       case SpotFilter.sidewalkRacksOnly:
         if (isSelected) return Colors.white;
-        return isDark ? const Color(0xFF66B2FF) : const Color(0xFF0056B3);
+        return isDark
+            ? MapOverlayStyle.darkAccentBlue
+            : MapOverlayStyle.brandBlue;
     }
   }
 
@@ -126,7 +133,11 @@ class _SpotFilterPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final backgroundColor = _backgroundColor();
     final foregroundColor = _foregroundColor();
-    final borderColor = isSelected ? backgroundColor : foregroundColor;
+    final borderColor = isSelected
+        ? backgroundColor
+        : (isDark
+              ? SpotFilterBar.darkBorderColor
+              : SpotFilterBar.lightBorderColor);
     final dotColor = _markerDotColor();
 
     final baseTextStyle = isIOS
@@ -149,7 +160,7 @@ class _SpotFilterPill extends StatelessWidget {
                 color: dotColor,
                 shape: BoxShape.circle,
               ),
-              child: const SizedBox(width: 10, height: 10),
+              child: const SizedBox(width: 9, height: 9),
             ),
             const SizedBox(width: 8),
           ],
@@ -159,8 +170,10 @@ class _SpotFilterPill extends StatelessWidget {
     );
 
     final focusColor = isDark
-        ? const Color(0xFFF9FAFB)
-        : (isSelected ? const Color(0xFF111827) : const Color(0xFF0056B3));
+        ? MapOverlayStyle.darkForeground
+        : (isSelected
+              ? MapOverlayStyle.lightForeground
+              : MapOverlayStyle.brandBlue);
 
     final Widget pillButton = isIOS
         ? DecoratedBox(
@@ -168,13 +181,7 @@ class _SpotFilterPill extends StatelessWidget {
               color: backgroundColor,
               borderRadius: BorderRadius.circular(24),
               border: Border.all(color: borderColor, width: 1.0),
-              boxShadow: [
-                BoxShadow(
-                  color: CupertinoColors.black.withValues(alpha: 0.14),
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                ),
-              ],
+              boxShadow: MapOverlayStyle.ambientShadow(isDark: isDark),
             ),
             child: CupertinoButton(
               minimumSize: const Size(44, 44),
@@ -187,15 +194,15 @@ class _SpotFilterPill extends StatelessWidget {
           )
         : Material(
             color: backgroundColor,
-            elevation: isSelected ? 3.0 : 2.0,
-            shadowColor: Colors.black.withValues(alpha: 0.25),
+            elevation: isSelected ? 2.5 : 1.5,
+            shadowColor: MapOverlayStyle.materialShadowColor(isDark: isDark),
             shape: StadiumBorder(
               side: BorderSide(color: borderColor, width: 1.0),
             ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               customBorder: const StadiumBorder(),
-              focusColor: focusColor.withValues(alpha: 0.24),
+              focusColor: focusColor.withValues(alpha: 0.36),
               onTap: onTap,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),

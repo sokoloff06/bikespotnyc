@@ -1,11 +1,11 @@
 # BikeSpotNYC Architecture Blueprint
 
 ## Overview
-BikeSpotNYC is a cross-platform Flutter application (`com.visokolov.bikespotnyc`, current version `1.3.0+17`) that helps NYC cyclists locate public bicycle parking racks and corrals on an interactive map and launch turn-by-turn navigation to a selected spot.
+BikeSpotNYC is a cross-platform Flutter application (`com.visokolov.bikespotnyc`, current version `1.3.0+18`) that helps NYC cyclists locate public bicycle parking racks and corrals on an interactive map and launch turn-by-turn navigation to a selected spot.
 
 For active priorities and feature designs, see [docs/roadmap.md](./docs/roadmap.md) and [docs/specs/](./docs/specs/_template.md). For engineering rules and Gitflow conventions, see [AGENTS.md](./AGENTS.md).
 
-## Current Implementation (`v1.3.0+17`)
+## Current Implementation (`v1.3.0+18`)
 - **App Entry & Telemetry (`lib/main.dart`):** Initializes Firebase (`bikespot-nyc`), wires `FirebaseCrashlytics` for fatal Flutter and platform dispatcher errors, provides `AnalyticsService` (`[FirebaseAnalyticsSink()]`) and `SpotsRepository` via `MultiProvider` (`provider`), and renders a platform-adaptive shell (`CupertinoApp` on iOS, `MaterialApp` light/dark on Android) with high-contrast primary brand color `MyApp.primaryColor` (`#0056B3`).
 - **Centralized Multi-Sink Analytics (`lib/core/analytics/analytics_service.dart`):** Defines `AnalyticsSink`, `FirebaseAnalyticsSink`, and `AnalyticsService` with per-sink sync/async error isolation. Logs `parking_details` (`borough`, `site_id`, `rack_type`) once per rack tap inside `_navigateToDetails(ParkingSpot)` and `navigation` (`borough`, `site_id`, `rack_type`) once on Navigate tap inside `_showMapSelection`—never inside `Widget.build()`.
 - **Offline-First Repository & Background Sync (`lib/core/data/spots_repository.dart`):**

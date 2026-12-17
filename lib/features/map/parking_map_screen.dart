@@ -6,27 +6,51 @@ import 'package:bikespotnyc/core/data/spots_repository.dart';
 import 'package:bikespotnyc/core/models/parking_spot.dart';
 import 'package:bikespotnyc/core/models/spot_filter.dart';
 import 'package:bikespotnyc/features/map/widgets/adaptive_fab.dart';
+import 'package:bikespotnyc/features/map/widgets/map_overlay_style.dart';
 import 'package:bikespotnyc/features/map/widgets/map_status_banner.dart';
 import 'package:bikespotnyc/features/map/widgets/map_zoom_controls.dart';
 import 'package:bikespotnyc/features/map/widgets/spot_filter_bar.dart';
-import 'package:bikespotnyc/features/spot_details/parking_spot_details.dart';
-// ignore: deprecated_member_use
-import 'package:flutter/cupertino.dart';
+import 'package:bikespotnyc/features/spot_details/spot_directions_launcher.dart';
+import 'package:bikespotnyc/features/spot_details/widgets/spot_details_sheet.dart';
 import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' hide Element;
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 import 'package:provider/provider.dart';
 
 /// Primary interactive map screen displaying NYC bicycle parking clusters.
 class ParkingMapScreen extends StatefulWidget {
-  /// High-contrast stroke color applied to clustered circles (`>= 3:1`).
-  static const Color clusterStrokeColor = Color(0xFF0F4C5C);
+  /// Soft white halo stroke applied to clustered circles and single pins.
+  static const Color clusterHaloColor = MapOverlayStyle.clusterHaloColor;
 
-  /// High-contrast text color applied to cluster count labels (`>= 4.5:1`).
-  static const Color clusterCountTextColor = Colors.black;
+  /// High-contrast slate ink applied to cluster count labels (`>= 7.2:1`).
+  static const Color clusterCountTextColor =
+      MapOverlayStyle.clusterCountTextColor;
+
+  /// Soft coastal mint cluster fill (`< 100` spots).
+  static const Color clusterSmallColor = MapOverlayStyle.clusterSmallColor;
+
+  /// Soft coastal teal cluster fill (`100 - 749` spots).
+  static const Color clusterMediumColor = MapOverlayStyle.clusterMediumColor;
+
+  /// Soft coastal slate-blue cluster fill (`750+` spots).
+  static const Color clusterLargeColor = MapOverlayStyle.clusterLargeColor;
+
+  /// Calm brand blue fill for unclustered sidewalk rack pins.
+  static const Color singleRackColor = MapOverlayStyle.brandBlue;
+
+  /// Calm sage-emerald fill for unclustered Bike Corral pins.
+  static const Color singleCorralColor = MapOverlayStyle.corralGreen;
+
+  /// Resolves the Mapbox style URI for the given platform [brightness].
+  static String styleUriForBrightness(Brightness brightness) {
+    return brightness == Brightness.dark
+        ? mapbox.MapboxStyles.DARK
+        : mapbox.MapboxStyles.MAPBOX_STREETS;
+  }
 
   /// Optional repository override for dependency injection and testing.
   final SpotsRepository? spotsRepository;
@@ -43,6 +67,14 @@ class ParkingMapScreen extends StatefulWidget {
   /// Whether to skip native platform SDK/location setup (for widget tests).
   final bool skipPlatformInit;
 
+  /// Optional pre-selected spot for widget testing.
+  @visibleForTesting
+  final ParkingSpot? initialSelectedSpot;
+
+  /// Optional hook exposing the spot-selection callback for widget testing.
+  @visibleForTesting
+  final void Function(ValueSetter<ParkingSpot> selectSpot)? onSpotSelectorReady;
+
   /// Creates a [ParkingMapScreen].
   const ParkingMapScreen({
     super.key,
@@ -51,6 +83,8 @@ class ParkingMapScreen extends StatefulWidget {
     this.mapWidgetBuilder,
     this.initialLoading = true,
     this.skipPlatformInit = false,
+    this.initialSelectedSpot,
+    this.onSpotSelectorReady,
   });
 
   @override
@@ -60,10 +94,10 @@ class ParkingMapScreen extends StatefulWidget {
 class _ParkingMapScreenState extends State<ParkingMapScreen> {
   static const String _spotsSourceId = 'spots';
   static const String _spotsClusterLayerId = 'spots-cluster';
-  static const String _spotsClusterHitLayerId = 'spots-cluster-hit';
   static const String _spotsCountLayerId = 'spots-count';
   static const String _spotsSinglesLayerId = 'spots-singles';
-  static const String _spotsSinglesHitLayerId = 'spots-singles-hit';
+  static const String _clusterTapInteractionId = 'spots-cluster-tap';
+  static const String _singleSpotTapInteractionId = 'single-spot-tap';
   static const double _minZoom = 0.0;
   static const double _maxZoom = 22.0;
   static const List<Object> _isBikeCorralExpression = <Object>[
@@ -81,6 +115,9 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   ];
 
   final GlobalKey _filterBarKey = GlobalKey();
+  final GlobalKey _topOverlayKey = GlobalKey();
+  final GlobalKey _detailsSheetKey = GlobalKey();
+  final FocusScopeNode _mapFocusScopeNode = FocusScopeNode();
   final mapbox.Position _nycCenter = mapbox.Position(-74.0060, 40.7128);
   late final SpotsRepository _spotsRepository;
   late final AnalyticsService _analyticsService;
@@ -91,8 +128,14 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   String? _statusMessage;
   Timer? _statusBannerTimer;
   SpotFilter _activeFilter = SpotFilter.all;
+  ParkingSpot? _selectedSpot;
+  double _detailsSheetHeight = 0.0;
+  double _topOverlayHeight = 0.0;
   int _filterRequestToken = 0;
   double? _lastCompassMarginTop;
+  String? _initialStyleUri;
+  String? _activeStyleUri;
+  Future<void>? _installingLayersFuture;
   late bool _isLoading;
   StreamSubscription<Position>? _positionStreamSubscription;
   StreamSubscription<String>? _spotsUpdatedSubscription;
@@ -101,14 +144,35 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   void initState() {
     super.initState();
     _isLoading = widget.initialLoading;
+    _selectedSpot = widget.initialSelectedSpot;
     _spotsRepository =
         widget.spotsRepository ?? context.read<SpotsRepository>();
     _analyticsService =
         widget.analyticsService ?? context.read<AnalyticsService>();
+    widget.onSpotSelectorReady?.call(_selectSpot);
     if (!widget.skipPlatformInit) {
       const accessToken = String.fromEnvironment('MAPBOX_ACCESS_TOKEN');
       mapbox.MapboxOptions.setAccessToken(accessToken);
       _setupLocation();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final brightness = MapOverlayStyle.isDark(context)
+        ? Brightness.dark
+        : Brightness.light;
+    final targetStyleUri = ParkingMapScreen.styleUriForBrightness(brightness);
+    _initialStyleUri ??= targetStyleUri;
+
+    if (_activeStyleUri == null) {
+      _activeStyleUri = targetStyleUri;
+    } else if (_activeStyleUri != targetStyleUri) {
+      _activeStyleUri = targetStyleUri;
+      if (_mapboxMap != null) {
+        unawaited(_reloadStyle(targetStyleUri));
+      }
     }
   }
 
@@ -118,6 +182,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     _statusBannerTimer = null;
     _spotsUpdatedSubscription?.cancel();
     _positionStreamSubscription?.cancel();
+    _mapFocusScopeNode.dispose();
     _mapboxMap?.dispose();
     _mapboxMap = null;
     _lastCompassMarginTop = null;
@@ -130,12 +195,15 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     setState(() {
       _statusMessage = message;
     });
-    _statusBannerTimer = Timer(const Duration(seconds: 4), () {
-      if (!mounted) return;
-      setState(() {
-        _statusMessage = null;
+    final accessibleNav = MediaQuery.maybeAccessibleNavigationOf(context) ?? false;
+    if (!accessibleNav) {
+      _statusBannerTimer = Timer(const Duration(seconds: 7), () {
+        if (!mounted) return;
+        setState(() {
+          _statusMessage = null;
+        });
       });
-    });
+    }
   }
 
   void _dismissStatusMessage() {
@@ -242,29 +310,120 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     }
   }
 
-  void _navigateToDetails(ParkingSpot spot) {
+  void _selectSpot(ParkingSpot spot) {
     unawaited(_analyticsService.logParkingDetailsViewed(spot));
-
-    final route = defaultTargetPlatform == TargetPlatform.iOS
-        ? CupertinoPageRoute<void>(
-            builder: (context) => ParkingSpotDetails(
-              parkingSpot: spot,
-              analyticsService: _analyticsService,
-            ),
-          )
-        : MaterialPageRoute<void>(
-            builder: (context) => ParkingSpotDetails(
-              parkingSpot: spot,
-              analyticsService: _analyticsService,
-            ),
-          );
-    Navigator.push(context, route);
+    if (!mounted) return;
+    setState(() {
+      _selectedSpot = spot;
+    });
+    unawaited(_updateSelectedSpotHighlight(spot.siteId));
   }
 
-  void _scheduleCompassMarginSync() {
+  void _dismissSelectedSpot() {
+    if (_selectedSpot == null || !mounted) return;
+    setState(() {
+      _selectedSpot = null;
+      _detailsSheetHeight = 0.0;
+    });
+    unawaited(_updateSelectedSpotHighlight(null));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _mapFocusScopeNode.canRequestFocus) {
+        _mapFocusScopeNode.requestFocus();
+      }
+    });
+  }
+
+  Future<void> _updateSelectedSpotHighlight(String? selectedSiteId) async {
+    final map = _mapboxMap;
+    if (!mounted || map == null) return;
+    try {
+      final exists = await map.styleLayerExists(_spotsSinglesLayerId);
+      if (!mounted || !exists || _mapboxMap == null) return;
+      await map.setStyleLayerProperty(
+        _spotsSinglesLayerId,
+        'circle-radius',
+        _singlesRadiusExpression(selectedSiteId),
+      );
+      await map.setStyleLayerProperty(
+        _spotsSinglesLayerId,
+        'circle-stroke-width',
+        _singlesStrokeWidthProperty(selectedSiteId),
+      );
+    } catch (error) {
+      debugPrint('Error highlighting selected spot: $error');
+    }
+  }
+
+  List<Object> _singlesRadiusExpression(String? selectedSiteId) {
+    final baseExpression = <Object>[
+      'case',
+      _isBikeCorralExpression,
+      10.5,
+      7.5,
+    ];
+    if (selectedSiteId == null || selectedSiteId.isEmpty) {
+      return baseExpression;
+    }
+    return <Object>[
+      'case',
+      <Object>[
+        '==',
+        <Object>['get', 'site_id'],
+        selectedSiteId,
+      ],
+      <Object>['case', _isBikeCorralExpression, 13.5, 10.5],
+      baseExpression,
+    ];
+  }
+
+  Object _singlesStrokeWidthProperty(String? selectedSiteId) {
+    if (selectedSiteId == null || selectedSiteId.isEmpty) {
+      return 2.0;
+    }
+    return <Object>[
+      'case',
+      <Object>[
+        '==',
+        <Object>['get', 'site_id'],
+        selectedSiteId,
+      ],
+      3.5,
+      2.0,
+    ];
+  }
+
+  void _schedulePostFrameSyncs() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_syncCompassMargin());
+      _syncOverlayHeights();
     });
+  }
+
+  void _syncOverlayHeights() {
+    if (!mounted) return;
+    var nextSheetHeight = _detailsSheetHeight;
+    if (_selectedSpot == null) {
+      nextSheetHeight = 0.0;
+    } else {
+      final sheetRender = _detailsSheetKey.currentContext?.findRenderObject();
+      if (sheetRender is RenderBox && sheetRender.hasSize) {
+        nextSheetHeight = sheetRender.size.height;
+      }
+    }
+
+    var nextTopHeight = _topOverlayHeight;
+    final topRender = _topOverlayKey.currentContext?.findRenderObject();
+    if (topRender is RenderBox && topRender.hasSize) {
+      nextTopHeight = topRender.size.height;
+    }
+
+    if ((_detailsSheetHeight - nextSheetHeight).abs() > 0.5 ||
+        (_topOverlayHeight - nextTopHeight).abs() > 0.5) {
+      setState(() {
+        _detailsSheetHeight = nextSheetHeight;
+        _topOverlayHeight = nextTopHeight;
+      });
+    }
   }
 
   Future<void> _syncCompassMargin() async {
@@ -328,6 +487,22 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     }
   }
 
+  Future<void> _reloadStyle(String styleUri) async {
+    final map = _mapboxMap;
+    if (!mounted || map == null) return;
+    try {
+      await map.loadStyleURI(styleUri);
+      if (!mounted || _mapboxMap == null) return;
+      await _installSpotsLayersIfNeeded();
+    } catch (error) {
+      debugPrint('Error reloading map style: $error');
+    }
+  }
+
+  Future<void> _onStyleLoaded(mapbox.StyleLoadedEventData eventData) async {
+    await _installSpotsLayersIfNeeded();
+  }
+
   Future<void> _onMapCreated(mapbox.MapboxMap mapboxMap) async {
     _mapboxMap = mapboxMap;
     mapboxMap.attribution.updateSettings(
@@ -343,263 +518,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
         showAccuracyRing: true,
       ),
     );
-    await loadMarkers();
-  }
-
-  Future<void> _onMapIdle(mapbox.MapIdleEventData eventData) async {
-    debugPrint('Map Idle');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    _scheduleCompassMarginSync();
-    final mapWidget =
-        widget.mapWidgetBuilder?.call(context) ??
-        mapbox.MapWidget(
-          key: const ValueKey('mapboxMap'),
-          styleUri: mapbox.MapboxStyles.MAPBOX_STREETS,
-          viewport: mapbox.CameraViewportState(
-            center: mapbox.Point(coordinates: _nycCenter),
-            zoom: 12.0,
-          ),
-          onMapCreated: _onMapCreated,
-          onMapIdleListener: _onMapIdle,
-        );
-
-    final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
-    final safePadding = MediaQuery.paddingOf(context);
-
-    return Stack(
-      children: [
-        ExcludeSemantics(
-          excluding: _isLoading,
-          child: FocusScope(
-            canRequestFocus: !_isLoading,
-            child: FocusTraversalGroup(
-              policy: OrderedTraversalPolicy(),
-              child: Scaffold(
-                body: Stack(
-                  children: [
-                    Semantics(
-                      sortKey: const OrdinalSortKey(2.0),
-                      container: true,
-                      explicitChildNodes: true,
-                      label: 'Interactive NYC bicycle parking map',
-                      child: FocusTraversalOrder(
-                        order: const NumericFocusOrder(2.0),
-                        child: mapWidget,
-                      ),
-                    ),
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: SafeArea(
-                        bottom: false,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Semantics(
-                              sortKey: const OrdinalSortKey(1.0),
-                              container: true,
-                              explicitChildNodes: true,
-                              child: FocusTraversalOrder(
-                                order: const NumericFocusOrder(1.0),
-                                child: KeyedSubtree(
-                                  key: _filterBarKey,
-                                  child: SpotFilterBar(
-                                    selectedFilter: _activeFilter,
-                                    onFilterSelected: _onFilterSelected,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (_statusMessage != null) ...[
-                              const SizedBox(height: 6),
-                              Semantics(
-                                sortKey: const OrdinalSortKey(1.5),
-                                container: true,
-                                explicitChildNodes: true,
-                                child: FocusTraversalOrder(
-                                  order: const NumericFocusOrder(1.5),
-                                  child: MapStatusBanner(
-                                    message: _statusMessage!,
-                                    onDismiss: _dismissStatusMessage,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: 15.0 + safePadding.left,
-                      bottom: math.max(50.0, safePadding.bottom + 16.0),
-                      child: Semantics(
-                        sortKey: const OrdinalSortKey(3.0),
-                        container: true,
-                        explicitChildNodes: true,
-                        child: FocusTraversalOrder(
-                          order: const NumericFocusOrder(3.0),
-                          child: MapZoomControls(
-                            onZoomIn: () => _zoomBy(1.0),
-                            onZoomOut: () => _zoomBy(-1.0),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (isIOS)
-                      AdaptiveFab(
-                        onPressed: _centerOnUser,
-                        sortKey: const OrdinalSortKey(4.0),
-                        focusOrder: const NumericFocusOrder(4.0),
-                      ),
-                  ],
-                ),
-                floatingActionButton: !isIOS
-                    ? AdaptiveFab(
-                        onPressed: _centerOnUser,
-                        sortKey: const OrdinalSortKey(4.0),
-                        focusOrder: const NumericFocusOrder(4.0),
-                      )
-                    : null,
-              ),
-            ),
-          ),
-        ),
-        _buildLoadingIndicator(),
-      ],
-    );
-  }
-
-  /// Seeds or loads cached GeoJSON markers immediately, then syncs updates.
-  Future<void> loadMarkers() async {
-    if (!mounted || _mapboxMap == null) return;
-    setState(() {
-      _isLoading = true;
-    });
-
-    final initialFilter = _activeFilter;
-    final initialUri = await _spotsRepository.getGeoJsonUriForFilter(
-      initialFilter,
-    );
-    if (!mounted || _mapboxMap == null) return;
-
-    await _mapboxMap!.addSource(
-      mapbox.GeoJsonSource(id: _spotsSourceId, data: initialUri, cluster: true),
-    );
-    if (!mounted || _mapboxMap == null) return;
-
-    await _mapboxMap!.addLayer(
-      mapbox.CircleLayer(
-        id: _spotsClusterLayerId,
-        sourceId: _spotsSourceId,
-        filter: ['has', 'point_count'],
-        circleColorExpression: [
-          'step',
-          ['get', 'point_count'],
-          '#B4E1D7',
-          100,
-          '#82C3C0',
-          750,
-          '#4D8EA6',
-        ],
-        circleRadiusExpression: [
-          'step',
-          ['get', 'point_count'],
-          20,
-          100,
-          30,
-          750,
-          40,
-        ],
-        circleStrokeWidth: 2.0,
-        circleStrokeColor: ParkingMapScreen.clusterStrokeColor.toARGB32(),
-      ),
-    );
-    if (!mounted || _mapboxMap == null) return;
-
-    // Cluster count symbol
-    await _mapboxMap!.addLayer(
-      mapbox.SymbolLayer(
-        id: _spotsCountLayerId,
-        sourceId: _spotsSourceId,
-        filter: ['has', 'point_count'],
-        textFieldExpression: ['get', 'point_count'],
-        textFont: ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
-        textSize: 12,
-        textColor: ParkingMapScreen.clusterCountTextColor.toARGB32(),
-      ),
-    );
-    if (!mounted || _mapboxMap == null) return;
-
-    // Enlarged transparent hit target layer for accessible cluster taps.
-    final clusterMinRadius = defaultTargetPlatform == TargetPlatform.android
-        ? 24.0
-        : 22.0;
-    await _mapboxMap!.addLayer(
-      mapbox.CircleLayer(
-        id: _spotsClusterHitLayerId,
-        sourceId: _spotsSourceId,
-        filter: ['has', 'point_count'],
-        circleRadiusExpression: [
-          'step',
-          ['get', 'point_count'],
-          clusterMinRadius,
-          100,
-          30.0,
-          750,
-          40.0,
-        ],
-        circleOpacity: 0.0,
-        circleStrokeOpacity: 0.0,
-      ),
-    );
-    if (!mounted || _mapboxMap == null) return;
-
-    // Unclustered points
-    await _mapboxMap!.addLayer(
-      mapbox.CircleLayer(
-        id: _spotsSinglesLayerId,
-        sourceId: _spotsSourceId,
-        filter: [
-          '!',
-          ['has', 'point_count'],
-        ],
-        circleColorExpression: [
-          'case',
-          _isBikeCorralExpression,
-          '#007A52',
-          '#0056B3',
-        ],
-        circleRadiusExpression: ['case', _isBikeCorralExpression, 11.0, 8.0],
-        circleStrokeWidth: 2.0,
-        circleStrokeColor: Colors.white.toARGB32(),
-      ),
-    );
-    if (!mounted || _mapboxMap == null) return;
-
-    // Enlarged transparent hit target layer for accessible single-spot taps.
-    await _mapboxMap!.addLayer(
-      mapbox.CircleLayer(
-        id: _spotsSinglesHitLayerId,
-        sourceId: _spotsSourceId,
-        filter: [
-          '!',
-          ['has', 'point_count'],
-        ],
-        circleRadius: defaultTargetPlatform == TargetPlatform.android
-            ? 24.0
-            : 22.0,
-        circleOpacity: 0.0,
-        circleStrokeOpacity: 0.0,
-      ),
-    );
-    if (!mounted || _mapboxMap == null) return;
-
-    _mapboxMap!.gestures.updateSettings(
+    mapboxMap.gestures.updateSettings(
       mapbox.GesturesSettings(
         rotateEnabled: true,
         doubleTapToZoomInEnabled: true,
@@ -608,93 +527,6 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
         pitchEnabled: false,
         pinchPanEnabled: true,
       ),
-    );
-
-    _mapboxMap!.addInteraction(
-      mapbox.TapInteraction(
-        mapbox.FeaturesetDescriptor(layerId: _spotsClusterHitLayerId),
-        (feature, context) async {
-          final map = _mapboxMap;
-          if (!mounted || map == null) return;
-
-          final clusterId = feature.properties['cluster_id'];
-          if (clusterId == null) return;
-
-          final layer = await map.getLayer(_spotsClusterLayerId);
-          if (!mounted || _mapboxMap == null || layer is! mapbox.CircleLayer) {
-            return;
-          }
-
-          layer.circleOpacityExpression = [
-            'match',
-            ['get', 'cluster_id'],
-            clusterId,
-            0.5,
-            1,
-          ];
-          await map.updateLayer(layer);
-          if (!mounted || _mapboxMap == null) return;
-
-          final cameraState = await map.getCameraState();
-          if (!mounted || _mapboxMap == null) return;
-
-          final properties = feature.properties;
-          final pointCount = properties['point_count'];
-          final int? intPointCount = switch (pointCount) {
-            int value => value,
-            double value => value.toInt(),
-            _ => null,
-          };
-          if (intPointCount != null && intPointCount > 0) {
-            final geometry = feature.geometry as Map<String?, Object?>?;
-            final coordinates = geometry?['coordinates'] as List?;
-            final longitude = (coordinates?.first as num?)?.toDouble();
-            final latitude = (coordinates?.last as num?)?.toDouble();
-
-            if (latitude != null && longitude != null) {
-              await map.flyTo(
-                mapbox.CameraOptions(
-                  center: mapbox.Point(
-                    coordinates: mapbox.Position(longitude, latitude),
-                  ),
-                  zoom: cameraState.zoom + 3,
-                ),
-                null,
-              );
-            }
-          }
-
-          Future.delayed(const Duration(milliseconds: 500), () async {
-            final activeMap = _mapboxMap;
-            if (!mounted || activeMap == null) return;
-            layer.circleOpacityExpression = [
-              'match',
-              ['get', 'cluster_id'],
-              clusterId,
-              1,
-              1,
-            ];
-            try {
-              await activeMap.updateLayer(layer);
-            } catch (error) {
-              debugPrint('Error restoring cluster opacity: $error');
-            }
-          });
-        },
-      ),
-      interactionID: 'spots-cluster-tap',
-    );
-
-    _mapboxMap!.addInteraction(
-      mapbox.TapInteraction(
-        mapbox.FeaturesetDescriptor(layerId: _spotsSinglesHitLayerId),
-        (feature, context) {
-          if (!mounted) return;
-          final parkingSpot = ParkingSpot.fromJson(feature.properties);
-          _navigateToDetails(parkingSpot);
-        },
-      ),
-      interactionID: 'single-spot-tap',
     );
 
     await _spotsUpdatedSubscription?.cancel();
@@ -726,12 +558,496 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
       }
     });
 
+    await _installSpotsLayersIfNeeded();
+    unawaited(_spotsRepository.syncRemoteSpotsInBackground());
+  }
+
+  Future<void> _installSpotsLayersIfNeeded() {
+    final existing = _installingLayersFuture;
+    if (existing != null) {
+      return existing;
+    }
+    final future = _doInstallSpotsLayers();
+    _installingLayersFuture = future;
+    return future.whenComplete(() {
+      if (identical(_installingLayersFuture, future)) {
+        _installingLayersFuture = null;
+      }
+    });
+  }
+
+  Future<void> _doInstallSpotsLayers() async {
+    final map = _mapboxMap;
+    if (!mounted || map == null) return;
+
+    try {
+      if (await map.styleSourceExists(_spotsSourceId)) {
+        if (mounted && _isLoading) {
+          setState(() {
+            _isLoading = false;
+          });
+        }
+        return;
+      }
+    } catch (_) {
+      // Style may still be initializing; continue cautiously.
+    }
+
+    if (mounted && !_isLoading) {
+      setState(() {
+        _isLoading = true;
+      });
+    }
+
+    final initialFilter = _activeFilter;
+    final initialUri = await _spotsRepository.getGeoJsonUriForFilter(
+      initialFilter,
+    );
+    if (!mounted || _mapboxMap == null) return;
+
+    try {
+      if (await map.styleSourceExists(_spotsSourceId)) {
+        if (mounted && _isLoading) {
+          setState(() {
+            _isLoading = false;
+          });
+        }
+        return;
+      }
+    } catch (_) {}
+
+    await map.addSource(
+      mapbox.GeoJsonSource(
+        id: _spotsSourceId,
+        data: initialUri,
+        cluster: true,
+        clusterRadius: 54,
+      ),
+    );
+    if (!mounted || _mapboxMap == null) return;
+
+    await map.addLayer(
+      mapbox.CircleLayer(
+        id: _spotsClusterLayerId,
+        sourceId: _spotsSourceId,
+        filter: ['has', 'point_count'],
+        circleColorExpression: [
+          'step',
+          ['get', 'point_count'],
+          '#D3ECE6',
+          100,
+          '#9BD2CB',
+          750,
+          '#6FB3C8',
+        ],
+        circleRadiusExpression: [
+          'step',
+          ['get', 'point_count'],
+          17.0,
+          100,
+          22.0,
+          750,
+          27.0,
+        ],
+        circleOpacity: 0.90,
+        circleStrokeWidth: 2.0,
+        circleStrokeColor: ParkingMapScreen.clusterHaloColor.toARGB32(),
+        circleStrokeOpacity: 0.92,
+      ),
+    );
+    if (!mounted || _mapboxMap == null) return;
+
+    await map.addLayer(
+      mapbox.SymbolLayer(
+        id: _spotsCountLayerId,
+        sourceId: _spotsSourceId,
+        filter: ['has', 'point_count'],
+        textFieldExpression: ['get', 'point_count_abbreviated'],
+        textFont: ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
+        textSize: 12.5,
+        textColor: ParkingMapScreen.clusterCountTextColor.toARGB32(),
+      ),
+    );
+    if (!mounted || _mapboxMap == null) return;
+
+    final selectedSiteId = _selectedSpot?.siteId;
+    await map.addLayer(
+      mapbox.CircleLayer(
+        id: _spotsSinglesLayerId,
+        sourceId: _spotsSourceId,
+        filter: [
+          '!',
+          ['has', 'point_count'],
+        ],
+        circleColorExpression: [
+          'case',
+          _isBikeCorralExpression,
+          '#13795B',
+          '#1E63B5',
+        ],
+        circleRadiusExpression: _singlesRadiusExpression(selectedSiteId),
+        circleOpacity: 0.93,
+        circleStrokeWidth: selectedSiteId == null ? 2.0 : null,
+        circleStrokeWidthExpression: selectedSiteId == null
+            ? null
+            : (_singlesStrokeWidthProperty(selectedSiteId) as List<Object>),
+        circleStrokeColor: Colors.white.toARGB32(),
+        circleStrokeOpacity: 0.95,
+      ),
+    );
+    if (!mounted || _mapboxMap == null) return;
+
+    _registerMapInteractions(map);
+
     if (!mounted) return;
     setState(() {
       _isLoading = false;
     });
+  }
 
-    unawaited(_spotsRepository.syncRemoteSpotsInBackground());
+  void _registerMapInteractions(mapbox.MapboxMap map) {
+    try {
+      map.removeInteraction(_clusterTapInteractionId);
+    } catch (_) {}
+    try {
+      map.removeInteraction(_singleSpotTapInteractionId);
+    } catch (_) {}
+
+    map.addInteraction(
+      mapbox.TapInteraction(
+        mapbox.FeaturesetDescriptor(layerId: _spotsClusterLayerId),
+        radius: defaultTargetPlatform == TargetPlatform.android ? 8.0 : 6.0,
+        (feature, tapContext) async {
+          final activeMap = _mapboxMap;
+          if (!mounted || activeMap == null) return;
+          await _handleClusterTap(activeMap, feature, tapContext);
+        },
+      ),
+      interactionID: _clusterTapInteractionId,
+    );
+
+    // Register single-spot tap after clusters so unclustered spots take priority.
+    map.addInteraction(
+      mapbox.TapInteraction(
+        mapbox.FeaturesetDescriptor(layerId: _spotsSinglesLayerId),
+        radius: defaultTargetPlatform == TargetPlatform.android ? 16.5 : 14.5,
+        (feature, tapContext) {
+          if (!mounted) return;
+          final parkingSpot = ParkingSpot.fromJson(
+            feature.properties,
+            geometry: feature.geometry,
+          );
+          _selectSpot(parkingSpot);
+        },
+      ),
+      interactionID: _singleSpotTapInteractionId,
+    );
+  }
+
+  Future<void> _handleClusterTap(
+    mapbox.MapboxMap map,
+    mapbox.FeaturesetFeature feature,
+    mapbox.MapContentGestureContext tapContext,
+  ) async {
+    try {
+      final geometry = feature.geometry;
+      final coordinates = geometry['coordinates'] as List?;
+      final longitude =
+          (coordinates != null && coordinates.isNotEmpty
+              ? (coordinates.first as num?)?.toDouble()
+              : null) ??
+          tapContext.point.coordinates.lng.toDouble();
+      final latitude =
+          (coordinates != null && coordinates.length > 1
+              ? (coordinates.last as num?)?.toDouble()
+              : null) ??
+          tapContext.point.coordinates.lat.toDouble();
+
+      final cameraState = await map.getCameraState();
+      if (!mounted || _mapboxMap == null) return;
+
+      double? expansionZoom;
+      try {
+        final clusterFeature = <String?, Object?>{
+          'type': 'Feature',
+          'geometry': feature.geometry,
+          'properties': feature.properties,
+        };
+        final result = await map.getGeoJsonClusterExpansionZoom(
+          _spotsSourceId,
+          clusterFeature,
+        );
+        final rawValue = result.value;
+        final parsed = rawValue != null ? double.tryParse(rawValue) : null;
+        if (parsed != null && parsed.isFinite) {
+          expansionZoom = math.max(parsed, cameraState.zoom + 1.5);
+        }
+      } catch (error) {
+        debugPrint('Cluster expansion zoom lookup failed: $error');
+      }
+
+      if (!mounted || _mapboxMap == null) return;
+      final targetZoom = (expansionZoom ?? (cameraState.zoom + 2.5)).clamp(
+        _minZoom,
+        _maxZoom,
+      );
+
+      await map.easeTo(
+        mapbox.CameraOptions(
+          center: mapbox.Point(
+            coordinates: mapbox.Position(longitude, latitude),
+          ),
+          zoom: targetZoom,
+        ),
+        mapbox.MapAnimationOptions(duration: 320),
+      );
+    } catch (error) {
+      debugPrint('Error zooming into cluster: $error');
+    }
+  }
+
+  Future<void> _onMapIdle(mapbox.MapIdleEventData eventData) async {
+    debugPrint('Map Idle');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _schedulePostFrameSyncs();
+    final isDark = MapOverlayStyle.isDark(context);
+    final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
+    final safePadding = MediaQuery.paddingOf(context);
+    final screenSize = MediaQuery.sizeOf(context);
+    final compactLandscape =
+        screenSize.height < 520 &&
+        screenSize.width > screenSize.height &&
+        screenSize.width >= 420;
+    final compactPortraitSheetOpen =
+        _selectedSpot != null && !compactLandscape && screenSize.height < 520;
+
+    final mapWidget =
+        widget.mapWidgetBuilder?.call(context) ??
+        mapbox.MapWidget(
+          key: const ValueKey('mapboxMap'),
+          styleUri: _initialStyleUri ?? mapbox.MapboxStyles.MAPBOX_STREETS,
+          viewport: mapbox.CameraViewportState(
+            center: mapbox.Point(coordinates: _nycCenter),
+            zoom: 12.0,
+          ),
+          onMapCreated: _onMapCreated,
+          onStyleLoadedListener: _onStyleLoaded,
+          onMapIdleListener: _onMapIdle,
+        );
+
+    final baseBottom = math.max(24.0, safePadding.bottom + 12.0);
+    final estimatedControlStackHeight = isIOS ? 152.0 : 160.0;
+    final filterReserve = math.max(
+      safePadding.top + 88.0,
+      _topOverlayHeight > 0 ? _topOverlayHeight + 8.0 : 0.0,
+    );
+    final maxBottom = math.max(
+      baseBottom,
+      screenSize.height - filterReserve - estimatedControlStackHeight,
+    );
+    final sheetReserve = (_selectedSpot != null && !compactLandscape)
+        ? _detailsSheetHeight + 10.0
+        : 0.0;
+    final rightControlsBottom = math
+        .max(baseBottom, sheetReserve)
+        .clamp(baseBottom, maxBottom);
+    final compactSheetMaxHeight = (compactLandscape || compactPortraitSheetOpen)
+        ? math.max(120.0, screenSize.height - filterReserve - 12.0)
+        : null;
+
+    return PopScope(
+      canPop: _selectedSpot == null,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && _selectedSpot != null) {
+          _dismissSelectedSpot();
+        }
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: isDark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark,
+        child: Stack(
+          children: [
+            ExcludeSemantics(
+              excluding: _isLoading,
+              child: CallbackShortcuts(
+                bindings: <ShortcutActivator, VoidCallback>{
+                  if (!_isLoading && _selectedSpot != null)
+                    const SingleActivator(LogicalKeyboardKey.escape):
+                        _dismissSelectedSpot,
+                },
+                child: FocusScope(
+                  node: _mapFocusScopeNode,
+                  autofocus: true,
+                  canRequestFocus: !_isLoading,
+                  child: FocusTraversalGroup(
+                    policy: OrderedTraversalPolicy(),
+                    child: Scaffold(
+                      body: Stack(
+                        children: [
+                          Semantics(
+                            sortKey: const OrdinalSortKey(2.0),
+                            container: true,
+                            explicitChildNodes: true,
+                            label: 'Interactive NYC bicycle parking map',
+                            child: FocusTraversalOrder(
+                              order: const NumericFocusOrder(2.0),
+                              child: mapWidget,
+                            ),
+                          ),
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: safePadding.top + 68.0,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: <Color>[
+                                      isDark
+                                          ? const Color(0x990F172A)
+                                          : const Color(0xB8F8FAFC),
+                                      isDark
+                                          ? const Color(0x000F172A)
+                                          : const Color(0x00F8FAFC),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            child: KeyedSubtree(
+                              key: _topOverlayKey,
+                              child: SafeArea(
+                                bottom: false,
+                                child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Semantics(
+                                    sortKey: const OrdinalSortKey(1.0),
+                                    container: true,
+                                    explicitChildNodes: true,
+                                    child: FocusTraversalOrder(
+                                      order: const NumericFocusOrder(1.0),
+                                      child: KeyedSubtree(
+                                        key: _filterBarKey,
+                                        child: SpotFilterBar(
+                                          selectedFilter: _activeFilter,
+                                          onFilterSelected: _onFilterSelected,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (_statusMessage != null) ...[
+                                    const SizedBox(height: 6),
+                                    Semantics(
+                                      sortKey: const OrdinalSortKey(1.5),
+                                      container: true,
+                                      explicitChildNodes: true,
+                                      child: FocusTraversalOrder(
+                                        order: const NumericFocusOrder(1.5),
+                                        child: MapStatusBanner(
+                                          message: _statusMessage!,
+                                          onDismiss: _dismissStatusMessage,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            ),
+                          ),
+                          if (!compactPortraitSheetOpen)
+                            Positioned(
+                              right: 14.0 + safePadding.right,
+                              bottom: rightControlsBottom,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Semantics(
+                                    sortKey: const OrdinalSortKey(3.0),
+                                    container: true,
+                                    explicitChildNodes: true,
+                                    child: FocusTraversalOrder(
+                                      order: const NumericFocusOrder(3.0),
+                                      child: MapZoomControls(
+                                        onZoomIn: () => _zoomBy(1.0),
+                                        onZoomOut: () => _zoomBy(-1.0),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  AdaptiveFab(
+                                    inline: true,
+                                    onPressed: _centerOnUser,
+                                    sortKey: const OrdinalSortKey(4.0),
+                                    focusOrder: const NumericFocusOrder(4.0),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (_selectedSpot != null)
+                            Positioned(
+                              left: 0,
+                              right: compactLandscape
+                                  ? (isIOS ? 68.0 : 72.0) + safePadding.right
+                                  : 0,
+                              bottom: 0,
+                              child: Semantics(
+                                sortKey: const OrdinalSortKey(5.0),
+                                container: true,
+                                explicitChildNodes: true,
+                                child: FocusTraversalOrder(
+                                  order: const NumericFocusOrder(5.0),
+                                  child: MediaQuery.removePadding(
+                                    context: context,
+                                    removeRight: compactLandscape,
+                                    child: KeyedSubtree(
+                                      key: _detailsSheetKey,
+                                      child: SpotDetailsSheet(
+                                        parkingSpot: _selectedSpot!,
+                                        maxHeight: compactSheetMaxHeight,
+                                        onNavigatePressed: () =>
+                                            SpotDirectionsLauncher
+                                                .launchDirections(
+                                                  context,
+                                                  spot: _selectedSpot!,
+                                                  analytics: _analyticsService,
+                                                  onErrorMessage:
+                                                      _showStatusMessage,
+                                                ),
+                                        onClose: _dismissSelectedSpot,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            _buildLoadingIndicator(),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildLoadingIndicator() {
@@ -742,7 +1058,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     return Stack(
       children: [
         ModalBarrier(
-          color: Colors.black.withValues(alpha: 0.5),
+          color: Colors.black.withValues(alpha: 0.45),
           dismissible: false,
         ),
         Center(
@@ -752,8 +1068,8 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
             label: 'Loading bicycle parking spots',
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: Colors.black87,
-                borderRadius: BorderRadius.circular(12),
+                color: const Color(0xFF1E293B),
+                borderRadius: BorderRadius.circular(14),
               ),
               child: const Padding(
                 padding: EdgeInsets.all(20),
