@@ -158,6 +158,10 @@ class _SpotFilterPill extends StatelessWidget {
       ),
     );
 
+    final focusColor = isDark
+        ? const Color(0xFFF9FAFB)
+        : (isSelected ? const Color(0xFF111827) : const Color(0xFF0056B3));
+
     final Widget pillButton = isIOS
         ? DecoratedBox(
             decoration: BoxDecoration(
@@ -176,6 +180,7 @@ class _SpotFilterPill extends StatelessWidget {
               minimumSize: const Size(44, 44),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               borderRadius: BorderRadius.circular(24),
+              focusColor: focusColor,
               onPressed: onTap,
               child: pillContent,
             ),
@@ -190,6 +195,7 @@ class _SpotFilterPill extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               customBorder: const StadiumBorder(),
+              focusColor: focusColor.withValues(alpha: 0.24),
               onTap: onTap,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),

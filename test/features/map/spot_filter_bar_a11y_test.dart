@@ -2,6 +2,10 @@ import 'dart:math' as math;
 import 'dart:ui' show Tristate;
 
 import 'package:bikespotnyc/core/models/spot_filter.dart';
+import 'package:bikespotnyc/features/map/parking_map_screen.dart';
+import 'package:bikespotnyc/features/map/widgets/adaptive_fab.dart';
+import 'package:bikespotnyc/features/map/widgets/map_status_banner.dart';
+import 'package:bikespotnyc/features/map/widgets/map_zoom_controls.dart';
 import 'package:bikespotnyc/features/map/widgets/spot_filter_bar.dart';
 import 'package:bikespotnyc/main.dart';
 // ignore: deprecated_member_use
@@ -36,7 +40,7 @@ double _contrastRatio(Color a, Color b) {
 void main() {
   group('SpotFilterBar behavior & semantics', () {
     testWidgets(
-      'renders all 3 filter pills, fires onFilterSelected only on change, and updates selected semantics',
+      'renders all 3 filter pills, fires onFilterSelected only on change, and updates selected semantics on Android',
       (WidgetTester tester) async {
         final semanticsHandle = tester.ensureSemantics();
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -150,6 +154,78 @@ void main() {
     );
 
     testWidgets(
+      'supports interactive tap transitions and no-op re-taps on iOS CupertinoApp',
+      (WidgetTester tester) async {
+        final semanticsHandle = tester.ensureSemantics();
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        try {
+          var currentFilter = SpotFilter.all;
+          final selectedEvents = <SpotFilter>[];
+
+          await tester.pumpWidget(
+            CupertinoApp(
+              theme: MyApp.buildCupertinoTheme(Brightness.light),
+              home: CupertinoPageScaffold(
+                child: SafeArea(
+                  child: StatefulBuilder(
+                    builder: (context, setState) {
+                      return SpotFilterBar(
+                        selectedFilter: currentFilter,
+                        onFilterSelected: (next) {
+                          selectedEvents.add(next);
+                          setState(() {
+                            currentFilter = next;
+                          });
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.text('All'));
+          await tester.pumpAndSettle();
+          expect(selectedEvents, isEmpty);
+
+          await tester.tap(find.text('Bike Corrals'));
+          await tester.pumpAndSettle();
+          expect(selectedEvents, <SpotFilter>[SpotFilter.corralsOnly]);
+          expect(
+            tester
+                .getSemantics(find.bySemanticsLabel('Bike Corrals only'))
+                .flagsCollection
+                .isSelected,
+            Tristate.isTrue,
+          );
+
+          await tester.tap(find.text('Bike Corrals'));
+          await tester.pumpAndSettle();
+          expect(selectedEvents, <SpotFilter>[SpotFilter.corralsOnly]);
+
+          await tester.tap(find.text('Sidewalk Racks'));
+          await tester.pumpAndSettle();
+          expect(selectedEvents, <SpotFilter>[
+            SpotFilter.corralsOnly,
+            SpotFilter.sidewalkRacksOnly,
+          ]);
+          expect(
+            tester
+                .getSemantics(find.bySemanticsLabel('Sidewalk Racks only'))
+                .flagsCollection
+                .isSelected,
+            Tristate.isTrue,
+          );
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+          semanticsHandle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
       'respects SafeArea top inset when mounted in top Stack position',
       (WidgetTester tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -191,10 +267,11 @@ void main() {
     );
   });
 
-  group('SpotFilterBar accessibility', () {
+  group('Map controls contrast checks', () {
     test(
-      'pill palette meets WCAG AA >= 4.5:1 contrast in all selected and unselected states',
+      'pill palette, marker dots, cluster stroke, and cluster count text meet WCAG contrast',
       () {
+        // Filter pill text contrast (>= 4.5:1 AA).
         expect(
           _contrastRatio(SpotFilterBar.selectedPrimaryColor, Colors.white),
           greaterThanOrEqualTo(4.5),
@@ -217,9 +294,138 @@ void main() {
           ),
           greaterThanOrEqualTo(4.5),
         );
+
+        // Filter pill marker dot contrast (>= 3.0:1 non-text AA).
+        expect(
+          _contrastRatio(
+            SpotFilterBar.lightSurfaceColor,
+            const Color(0xFF007A52),
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+        expect(
+          _contrastRatio(
+            SpotFilterBar.darkSurfaceColor,
+            const Color(0xFF34D399),
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+        expect(
+          _contrastRatio(
+            SpotFilterBar.lightSurfaceColor,
+            const Color(0xFF0056B3),
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+        expect(
+          _contrastRatio(
+            SpotFilterBar.darkSurfaceColor,
+            const Color(0xFF66B2FF),
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+
+        // Map single spot fills against white stroke (>= 4.5:1).
+        expect(
+          _contrastRatio(const Color(0xFF007A52), Colors.white),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          _contrastRatio(const Color(0xFF0056B3), Colors.white),
+          greaterThanOrEqualTo(4.5),
+        );
+
+        // Map cluster stroke (#0F4C5C) against light tiles and lighter buckets (>= 3.0:1).
+        const clusterLight = Color(0xFFB4E1D7);
+        const clusterMid = Color(0xFF82C3C0);
+        const clusterDark = Color(0xFF4D8EA6);
+        expect(
+          _contrastRatio(ParkingMapScreen.clusterStrokeColor, Colors.white),
+          greaterThanOrEqualTo(3.0),
+        );
+        expect(
+          _contrastRatio(ParkingMapScreen.clusterStrokeColor, clusterLight),
+          greaterThanOrEqualTo(3.0),
+        );
+        expect(
+          _contrastRatio(ParkingMapScreen.clusterStrokeColor, clusterMid),
+          greaterThanOrEqualTo(3.0),
+        );
+
+        // Map cluster count text (black) against all 3 cluster fill buckets (>= 4.5:1 AA).
+        for (final bucketFill in <Color>[
+          clusterLight,
+          clusterMid,
+          clusterDark,
+        ]) {
+          expect(
+            _contrastRatio(ParkingMapScreen.clusterCountTextColor, bucketFill),
+            greaterThanOrEqualTo(4.5),
+          );
+        }
+
+        // Zoom controls, AdaptiveFab iOS, and StatusBanner surfaces/borders.
+        expect(
+          _contrastRatio(
+            MapZoomControls.lightSurfaceColor,
+            MapZoomControls.lightForegroundColor,
+          ),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          _contrastRatio(
+            MapZoomControls.lightSurfaceColor,
+            MapZoomControls.lightBorderColor,
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+        expect(
+          _contrastRatio(
+            MapZoomControls.darkSurfaceColor,
+            MapZoomControls.darkForegroundColor,
+          ),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          _contrastRatio(
+            MapZoomControls.darkSurfaceColor,
+            MapZoomControls.darkBorderColor,
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+        expect(
+          _contrastRatio(
+            AdaptiveFab.lightSurfaceColor,
+            AdaptiveFab.lightBorderColor,
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+        expect(
+          _contrastRatio(
+            AdaptiveFab.darkSurfaceColor,
+            AdaptiveFab.darkBorderColor,
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+        expect(
+          _contrastRatio(
+            MapStatusBanner.lightSurfaceColor,
+            MapStatusBanner.lightForegroundColor,
+          ),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          _contrastRatio(
+            MapStatusBanner.darkSurfaceColor,
+            MapStatusBanner.darkForegroundColor,
+          ),
+          greaterThanOrEqualTo(4.5),
+        );
       },
     );
+  });
 
+  group('SpotFilterBar & map controls accessibility', () {
     testWidgets(
       'meets Android tap target, labeled target, and text contrast guidelines in light and dark themes',
       (WidgetTester tester) async {
@@ -235,10 +441,21 @@ void main() {
                 MaterialApp(
                   theme: MyApp.buildMaterialTheme(brightness),
                   home: Scaffold(
-                    body: SpotFilterBar(
-                      selectedFilter: selected,
-                      onFilterSelected: (_) {},
+                    body: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SpotFilterBar(
+                          selectedFilter: selected,
+                          onFilterSelected: (_) {},
+                        ),
+                        MapStatusBanner(
+                          message: 'Current location unavailable',
+                          onDismiss: () {},
+                        ),
+                        MapZoomControls(onZoomIn: () {}, onZoomOut: () {}),
+                      ],
                     ),
+                    floatingActionButton: AdaptiveFab(onPressed: () {}),
                   ),
                 ),
               );
@@ -270,6 +487,33 @@ void main() {
                   greaterThanOrEqualTo(4.5),
                 );
               }
+
+              for (final controlLabel in <String>[
+                'Zoom in',
+                'Zoom out',
+                'Dismiss status message',
+              ]) {
+                final node = tester.getSemantics(
+                  find.bySemanticsLabel(controlLabel),
+                );
+                expect(node.flagsCollection.isButton, isTrue);
+                expect(
+                  node.getSemanticsData().hasAction(SemanticsAction.tap),
+                  isTrue,
+                );
+                expect(node.rect.width, greaterThanOrEqualTo(48.0));
+                expect(node.rect.height, greaterThanOrEqualTo(48.0));
+              }
+
+              final fabNode = tester.getSemantics(
+                find.byType(FloatingActionButton),
+              );
+              final fabData = fabNode.getSemanticsData();
+              expect(fabData.flagsCollection.isButton, isTrue);
+              expect(fabData.tooltip, 'Center map on my location');
+              expect(fabData.hasAction(SemanticsAction.tap), isTrue);
+              expect(fabNode.rect.width, greaterThanOrEqualTo(48.0));
+              expect(fabNode.rect.height, greaterThanOrEqualTo(48.0));
 
               await expectLater(
                 tester,
@@ -304,9 +548,31 @@ void main() {
                 CupertinoApp(
                   theme: MyApp.buildCupertinoTheme(brightness),
                   home: CupertinoPageScaffold(
-                    child: SpotFilterBar(
-                      selectedFilter: selected,
-                      onFilterSelected: (_) {},
+                    child: Stack(
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SpotFilterBar(
+                              selectedFilter: selected,
+                              onFilterSelected: (_) {},
+                            ),
+                            MapStatusBanner(
+                              message: 'Current location unavailable',
+                              onDismiss: () {},
+                            ),
+                          ],
+                        ),
+                        Positioned(
+                          left: 15,
+                          bottom: 50,
+                          child: MapZoomControls(
+                            onZoomIn: () {},
+                            onZoomOut: () {},
+                          ),
+                        ),
+                        AdaptiveFab(onPressed: () {}),
+                      ],
                     ),
                   ),
                 ),
@@ -344,6 +610,24 @@ void main() {
                 );
               }
 
+              for (final controlLabel in <String>[
+                'Zoom in',
+                'Zoom out',
+                'Dismiss status message',
+                'Center map on my location',
+              ]) {
+                final node = tester.getSemantics(
+                  find.bySemanticsLabel(controlLabel),
+                );
+                expect(node.flagsCollection.isButton, isTrue);
+                expect(
+                  node.getSemanticsData().hasAction(SemanticsAction.tap),
+                  isTrue,
+                );
+                expect(node.rect.width, greaterThanOrEqualTo(44.0));
+                expect(node.rect.height, greaterThanOrEqualTo(44.0));
+              }
+
               await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
               await expectLater(
                 tester,
@@ -358,6 +642,38 @@ void main() {
         }
       },
     );
+
+    testWidgets('AdaptiveFab respects notched/landscape safe padding on iOS', (
+      WidgetTester tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      tester.view.physicalSize = const Size(480, 320);
+      tester.view.devicePixelRatio = 1.0;
+      try {
+        await tester.pumpWidget(
+          CupertinoApp(
+            theme: MyApp.buildCupertinoTheme(Brightness.light),
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(480, 320),
+                padding: EdgeInsets.only(right: 44, bottom: 21),
+              ),
+              child: CupertinoPageScaffold(
+                child: Stack(children: [AdaptiveFab(onPressed: () {})]),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final fabRect = tester.getRect(find.byType(AdaptiveFab));
+        expect(fabRect.right, lessThanOrEqualTo(480 - (15 + 44) + 0.1));
+        expect(fabRect.bottom, lessThanOrEqualTo(320 - 50 + 0.1));
+      } finally {
+        tester.view.reset();
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
 
     testWidgets(
       'renders without overflow at 2.0x text scaling on 320x480 Android viewport',
