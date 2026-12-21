@@ -9,6 +9,7 @@ import 'package:bikespotnyc/features/map/parking_map_screen.dart';
 import 'package:bikespotnyc/features/map/widgets/adaptive_fab.dart';
 import 'package:bikespotnyc/features/map/widgets/map_zoom_controls.dart';
 import 'package:bikespotnyc/features/map/widgets/spot_filter_bar.dart';
+import 'package:bikespotnyc/features/search/widgets/map_search_bar.dart';
 import 'package:bikespotnyc/features/spot_details/widgets/spot_details_sheet.dart';
 import 'package:bikespotnyc/main.dart';
 // ignore: deprecated_member_use
@@ -197,7 +198,7 @@ void main() {
     );
 
     testWidgets(
-      'traverses SpotFilterBar -> MapZoomControls -> AdaptiveFab via Tab and activates controls via Enter/Space on Android',
+      'traverses MapSearchBar -> SavedSpotsPillButton -> SpotFilterBar -> MapZoomControls -> AdaptiveFab via Tab and activates controls via Enter/Space on Android',
       (WidgetTester tester) async {
         final semanticsHandle = tester.ensureSemantics();
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -211,13 +212,21 @@ void main() {
           );
 
           final visitedLabels = <String>[];
-          for (var i = 0; i < 6; i++) {
+          for (var i = 0; i < 8; i++) {
             await tester.sendKeyEvent(LogicalKeyboardKey.tab);
             await tester.pump();
             final focusedContext = FocusManager.instance.primaryFocus?.context;
             expect(focusedContext, isNotNull);
 
             if (focusedContext!
+                    .findAncestorWidgetOfExactType<MapSearchBar>() !=
+                null) {
+              visitedLabels.add('search:$i');
+            } else if (focusedContext
+                    .findAncestorWidgetOfExactType<SavedSpotsPillButton>() !=
+                null) {
+              visitedLabels.add('saved:$i');
+            } else if (focusedContext
                     .findAncestorWidgetOfExactType<SpotFilterBar>() !=
                 null) {
               final textWidget = focusedContext
@@ -225,7 +234,7 @@ void main() {
                   ?.child;
               expect(textWidget, isNotNull);
               visitedLabels.add('filter:$i');
-              if (i == 1) {
+              if (i == 3) {
                 // Activate second pill ("Bike Corrals") via Space key.
                 await tester.sendKeyEvent(LogicalKeyboardKey.space);
                 await tester.pumpAndSettle();
@@ -245,12 +254,14 @@ void main() {
           }
 
           expect(visitedLabels, <String>[
-            'filter:0',
-            'filter:1',
+            'search:0',
+            'saved:1',
             'filter:2',
-            'zoom:3',
-            'zoom:4',
-            'fab:5',
+            'filter:3',
+            'filter:4',
+            'zoom:5',
+            'zoom:6',
+            'fab:7',
           ]);
 
           expect(analyticsSink.events, hasLength(1));
@@ -282,7 +293,7 @@ void main() {
     );
 
     testWidgets(
-      'traverses SpotFilterBar -> MapZoomControls -> AdaptiveFab via Tab and activates via Space/Enter on iOS',
+      'traverses MapSearchBar -> SavedSpotsPillButton -> SpotFilterBar -> MapZoomControls -> AdaptiveFab via Tab and activates via Space/Enter on iOS',
       (WidgetTester tester) async {
         final semanticsHandle = tester.ensureSemantics();
         debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -291,17 +302,25 @@ void main() {
           await tester.pumpAndSettle();
 
           final visitedGroups = <String>[];
-          for (var i = 0; i < 6; i++) {
+          for (var i = 0; i < 8; i++) {
             await tester.sendKeyEvent(LogicalKeyboardKey.tab);
             await tester.pump();
             final focusedContext = FocusManager.instance.primaryFocus?.context;
             expect(focusedContext, isNotNull);
 
             if (focusedContext!
+                    .findAncestorWidgetOfExactType<MapSearchBar>() !=
+                null) {
+              visitedGroups.add('search');
+            } else if (focusedContext
+                    .findAncestorWidgetOfExactType<SavedSpotsPillButton>() !=
+                null) {
+              visitedGroups.add('saved');
+            } else if (focusedContext
                     .findAncestorWidgetOfExactType<SpotFilterBar>() !=
                 null) {
               visitedGroups.add('filter');
-              if (i == 1) {
+              if (i == 3) {
                 await tester.sendKeyEvent(LogicalKeyboardKey.enter);
                 await tester.pumpAndSettle();
               }
@@ -319,6 +338,8 @@ void main() {
           }
 
           expect(visitedGroups, <String>[
+            'search',
+            'saved',
             'filter',
             'filter',
             'filter',

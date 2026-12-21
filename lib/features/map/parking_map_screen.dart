@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:bikespotnyc/core/analytics/analytics_service.dart';
@@ -6,12 +7,20 @@ import 'package:bikespotnyc/core/data/local_geojson_server.dart';
 import 'package:bikespotnyc/core/data/spots_repository.dart';
 import 'package:bikespotnyc/core/models/parking_spot.dart';
 import 'package:bikespotnyc/core/models/spot_filter.dart';
+import 'package:bikespotnyc/features/att/att_prompt_service.dart';
 import 'package:bikespotnyc/features/map/widgets/adaptive_fab.dart';
 import 'package:bikespotnyc/features/map/widgets/map_overlay_style.dart';
 import 'package:bikespotnyc/features/map/widgets/map_status_banner.dart';
 import 'package:bikespotnyc/features/map/widgets/map_zoom_controls.dart';
 import 'package:bikespotnyc/features/map/widgets/spot_filter_bar.dart';
+import 'package:bikespotnyc/features/saved_spots/saved_spots_repository.dart';
+import 'package:bikespotnyc/features/saved_spots/widgets/saved_spots_sheet.dart';
+import 'package:bikespotnyc/features/search/destination_search_service.dart';
+import 'package:bikespotnyc/features/search/incoming_destination_bridge.dart';
+import 'package:bikespotnyc/features/search/widgets/destination_search_sheet.dart';
+import 'package:bikespotnyc/features/search/widgets/map_search_bar.dart';
 import 'package:bikespotnyc/features/spot_details/spot_directions_launcher.dart';
+import 'package:bikespotnyc/features/spot_details/street_view_launcher.dart';
 import 'package:bikespotnyc/features/spot_details/widgets/spot_details_sheet.dart';
 import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
@@ -59,6 +68,15 @@ class ParkingMapScreen extends StatefulWidget {
   /// Optional analytics override for dependency injection and testing.
   final AnalyticsService? analyticsService;
 
+  /// Optional ATT timing service override for dependency injection and testing.
+  final AttPromptService? attPromptService;
+
+  /// Optional saved spots repository override for dependency injection and testing.
+  final SavedSpotsRepository? savedSpotsRepository;
+
+  /// Optional destination search service override for dependency injection and testing.
+  final DestinationSearchService? destinationSearchService;
+
   /// Optional map widget builder override for headless widget testing.
   final WidgetBuilder? mapWidgetBuilder;
 
@@ -89,6 +107,9 @@ class ParkingMapScreen extends StatefulWidget {
     super.key,
     this.spotsRepository,
     this.analyticsService,
+    this.attPromptService,
+    this.savedSpotsRepository,
+    this.destinationSearchService,
     this.mapWidgetBuilder,
     this.initialLoading = true,
     this.skipPlatformInit = false,
@@ -107,10 +128,16 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   static const String _spotsClusterLayerId = 'spots-cluster';
   static const String _spotsCountLayerId = 'spots-count';
   static const String _spotsSinglesLayerId = 'spots-singles';
+  static const String _savedSpotsSourceId = 'saved-spots';
+  static const String _savedSpotsRingLayerId = 'saved-spots-ring';
+  static const String _destinationSourceId = 'destination-pin';
+  static const String _destinationPinLayerId = 'destination-pin-layer';
   static const String _clusterTapInteractionId = 'spots-cluster-tap';
   static const String _singleSpotTapInteractionId = 'single-spot-tap';
   static const double _minZoom = 0.0;
   static const double _maxZoom = 22.0;
+  static const Color _savedRingColor = Color(0xFFD97706);
+  static const Color _destinationPinColor = Color(0xFFDC2626);
   static const List<Object> _isBikeCorralExpression = <Object>[
     'any',
     <Object>[
@@ -125,7 +152,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     ],
   ];
 
-  final GlobalKey _filterBarKey = GlobalKey();
+  final GlobalKey _headerOverlayKey = GlobalKey();
   final GlobalKey _topOverlayKey = GlobalKey();
   final GlobalKey _detailsSheetKey = GlobalKey();
   final FocusScopeNode _mapFocusScopeNode = FocusScopeNode();
@@ -133,6 +160,11 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   final LocalGeoJsonServer _localGeoJsonServer = LocalGeoJsonServer();
   late final SpotsRepository _spotsRepository;
   late final AnalyticsService _analyticsService;
+  AttPromptService? _attPromptService;
+  late final SavedSpotsRepository _savedSpotsRepository;
+  late final bool _ownsSavedSpotsRepository;
+  late final DestinationSearchService _destinationSearchService;
+  IncomingDestinationBridge? _incomingDestinationBridge;
 
   mapbox.MapboxMap? _mapboxMap;
   Position? _currentPosition;
@@ -141,6 +173,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   Timer? _statusBannerTimer;
   SpotFilter _activeFilter = SpotFilter.all;
   ParkingSpot? _selectedSpot;
+  DestinationResult? _activeDestination;
   double _detailsSheetHeight = 0.0;
   double _topOverlayHeight = 0.0;
   int _filterRequestToken = 0;
@@ -163,12 +196,61 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
         widget.spotsRepository ?? context.read<SpotsRepository>();
     _analyticsService =
         widget.analyticsService ?? context.read<AnalyticsService>();
+    _attPromptService = _resolveAttPromptService();
+    final (savedRepo, ownsSavedRepo) = _resolveSavedSpotsRepository();
+    _savedSpotsRepository = savedRepo;
+    _ownsSavedSpotsRepository = ownsSavedRepo;
+    _savedSpotsRepository.addListener(_onSavedSpotsChanged);
+    unawaited(_savedSpotsRepository.load());
+    _destinationSearchService = _resolveDestinationSearchService();
     widget.onSpotSelectorReady?.call(_selectSpot);
     if (!widget.skipPlatformInit) {
       const accessToken = String.fromEnvironment('MAPBOX_ACCESS_TOKEN');
       mapbox.MapboxOptions.setAccessToken(accessToken);
+      _incomingDestinationBridge = IncomingDestinationBridge(
+        onIncomingDestination: (raw) =>
+            unawaited(_handleIncomingDestination(raw)),
+      );
+      unawaited(_incomingDestinationBridge!.start());
       _setupLocation();
     }
+  }
+
+  AttPromptService? _resolveAttPromptService() {
+    if (widget.attPromptService != null) return widget.attPromptService;
+    try {
+      return context.read<AttPromptService>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  (SavedSpotsRepository, bool) _resolveSavedSpotsRepository() {
+    if (widget.savedSpotsRepository != null) {
+      return (widget.savedSpotsRepository!, false);
+    }
+    try {
+      return (context.read<SavedSpotsRepository>(), false);
+    } on ProviderNotFoundException {
+      return (SavedSpotsRepository(), true);
+    }
+  }
+
+  DestinationSearchService _resolveDestinationSearchService() {
+    if (widget.destinationSearchService != null) {
+      return widget.destinationSearchService!;
+    }
+    try {
+      return context.read<DestinationSearchService>();
+    } on ProviderNotFoundException {
+      return DestinationSearchService(spotsRepository: _spotsRepository);
+    }
+  }
+
+  void _onSavedSpotsChanged() {
+    if (!mounted) return;
+    setState(() {});
+    unawaited(_syncSavedSpotsLayer());
   }
 
   @override
@@ -198,6 +280,11 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     _statusBannerTimer = null;
     _spotsUpdatedSubscription?.cancel();
     _positionStreamSubscription?.cancel();
+    _incomingDestinationBridge?.dispose();
+    _savedSpotsRepository.removeListener(_onSavedSpotsChanged);
+    if (_ownsSavedSpotsRepository) {
+      _savedSpotsRepository.dispose();
+    }
     _mapFocusScopeNode.dispose();
     unawaited(_localGeoJsonServer.dispose());
     _mapboxMap?.dispose();
@@ -234,58 +321,65 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   }
 
   Future<void> _setupLocation() async {
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      debugPrint('Location services are disabled.');
-      _locationUnavailableMessage =
-          'Location services are disabled. Enable location to center the map.';
-      return;
-    }
-
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) {
-        debugPrint('Location permissions are denied');
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        debugPrint('Location services are disabled.');
         _locationUnavailableMessage =
-            'Location permission was denied. Enable access to center the map.';
+            'Location services are disabled. Enable location to center the map.';
         return;
       }
-    }
 
-    if (permission == LocationPermission.deniedForever) {
-      debugPrint('Location permissions are permanently denied.');
-      _locationUnavailableMessage =
-          'Location permission is disabled. Enable access in settings.';
-      return;
-    }
-
-    try {
-      final position = await Geolocator.getCurrentPosition();
-      if (mounted) {
-        setState(() {
-          _currentPosition = position;
-          _locationUnavailableMessage = null;
-        });
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          debugPrint('Location permissions are denied');
+          _locationUnavailableMessage =
+              'Location permission was denied. Enable access to center the map.';
+          return;
+        }
       }
-    } catch (e) {
-      debugPrint('Error getting current position: $e');
-    }
 
-    if (!mounted) return;
-    _positionStreamSubscription = Geolocator.getPositionStream().listen(
-      (position) {
+      if (permission == LocationPermission.deniedForever) {
+        debugPrint('Location permissions are permanently denied.');
+        _locationUnavailableMessage =
+            'Location permission is disabled. Enable access in settings.';
+        return;
+      }
+
+      try {
+        final position = await Geolocator.getCurrentPosition();
         if (mounted) {
           setState(() {
             _currentPosition = position;
             _locationUnavailableMessage = null;
           });
         }
-      },
-      onError: (Object e) {
-        debugPrint('Error receiving location update: $e');
-      },
-    );
+      } catch (e) {
+        debugPrint('Error getting current position: $e');
+      }
+
+      if (!mounted) return;
+      _positionStreamSubscription = Geolocator.getPositionStream().listen(
+        (position) {
+          if (mounted) {
+            setState(() {
+              _currentPosition = position;
+              _locationUnavailableMessage = null;
+            });
+          }
+        },
+        onError: (Object e) {
+          debugPrint('Error receiving location update: $e');
+        },
+      );
+    } finally {
+      // Never request iOS ATT concurrently with the Location system dialog.
+      if (mounted) {
+        unawaited(_attPromptService?.onLocationFlowCompleted());
+      }
+    }
   }
 
   void _centerOnUser() {
@@ -329,11 +423,184 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
 
   void _selectSpot(ParkingSpot spot) {
     unawaited(_analyticsService.logParkingDetailsViewed(spot));
+    unawaited(_attPromptService?.onSpotSelected());
     if (!mounted) return;
     setState(() {
       _selectedSpot = spot;
     });
     unawaited(_updateSelectedSpotHighlight(spot.siteId));
+  }
+
+  Future<void> _toggleSavedSpot(ParkingSpot spot) async {
+    final nowSaved = await _savedSpotsRepository.toggleSpot(spot);
+    unawaited(
+      _analyticsService.logSpotSavedToggled(
+        spot,
+        isSaved: nowSaved,
+        savedCount: _savedSpotsRepository.count,
+      ),
+    );
+  }
+
+  Future<void> _handleIncomingDestination(String rawPayload) async {
+    final matches = await _destinationSearchService.resolveSharedInput(
+      rawPayload,
+      proximityLat: _currentPosition?.latitude,
+      proximityLng: _currentPosition?.longitude,
+    );
+    if (!mounted) return;
+    if (matches.isEmpty) {
+      _showStatusMessage(
+        'Could not locate that shared destination in NYC. Try searching by street.',
+      );
+      return;
+    }
+    final top = matches.first;
+    unawaited(_destinationSearchService.addRecentDestination(top));
+    unawaited(
+      _analyticsService.logDestinationSearched(
+        source: 'share_intent',
+        resultType: top.resultType,
+      ),
+    );
+    _applyDestination(top);
+  }
+
+  void _applyDestination(DestinationResult destination) {
+    if (!mounted) return;
+    setState(() {
+      _activeDestination = destination;
+      _selectedSpot = null;
+      _detailsSheetHeight = 0.0;
+    });
+    unawaited(_updateSelectedSpotHighlight(null));
+    unawaited(_syncDestinationLayer());
+    final map = _mapboxMap;
+    if (map != null) {
+      unawaited(
+        map.flyTo(
+          mapbox.CameraOptions(
+            center: mapbox.Point(
+              coordinates: mapbox.Position(
+                destination.longitude,
+                destination.latitude,
+              ),
+            ),
+            zoom: 16.5,
+          ),
+          mapbox.MapAnimationOptions(duration: 500),
+        ),
+      );
+    }
+  }
+
+  void _clearDestination() {
+    if (_activeDestination == null || !mounted) return;
+    setState(() {
+      _activeDestination = null;
+    });
+    unawaited(_syncDestinationLayer());
+  }
+
+  void _openDestinationSearch() {
+    unawaited(
+      DestinationSearchSheet.show(
+        context,
+        searchService: _destinationSearchService,
+        analytics: _analyticsService,
+        proximityLat: _currentPosition?.latitude,
+        proximityLng: _currentPosition?.longitude,
+        onDestinationSelected: _applyDestination,
+      ),
+    );
+  }
+
+  void _openSavedSpots() {
+    unawaited(
+      SavedSpotsSheet.show(
+        context,
+        repository: _savedSpotsRepository,
+        userLatitude: _currentPosition?.latitude,
+        userLongitude: _currentPosition?.longitude,
+        onSpotSelected: (spot) {
+          _selectSpot(spot);
+          final map = _mapboxMap;
+          if (map != null) {
+            unawaited(
+              map.flyTo(
+                mapbox.CameraOptions(
+                  center: mapbox.Point(
+                    coordinates: mapbox.Position(spot.longitude, spot.latitude),
+                  ),
+                  zoom: 17.5,
+                ),
+                mapbox.MapAnimationOptions(duration: 450),
+              ),
+            );
+          }
+        },
+        onNavigatePressed: (spot) => SpotDirectionsLauncher.launchDirections(
+          context,
+          spot: spot,
+          analytics: _analyticsService,
+          onErrorMessage: _showStatusMessage,
+        ),
+        onRemovePressed: (spot) => unawaited(_toggleSavedSpot(spot)),
+      ),
+    );
+  }
+
+  String _emptyGeoJson() =>
+      '{"type":"FeatureCollection","features":[]}';
+
+  String _destinationGeoJson() {
+    final dest = _activeDestination;
+    if (dest == null) return _emptyGeoJson();
+    return jsonEncode(<String, dynamic>{
+      'type': 'FeatureCollection',
+      'features': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'type': 'Feature',
+          'geometry': <String, dynamic>{
+            'type': 'Point',
+            'coordinates': <double>[dest.longitude, dest.latitude],
+          },
+          'properties': <String, dynamic>{'title': dest.title},
+        },
+      ],
+    });
+  }
+
+  Future<void> _syncSavedSpotsLayer() async {
+    final map = _mapboxMap;
+    if (!mounted || map == null) return;
+    try {
+      final exists = await map.styleSourceExists(_savedSpotsSourceId);
+      if (!exists || !mounted || _mapboxMap == null) return;
+      await map.setStyleSourceProperty(
+        _savedSpotsSourceId,
+        'data',
+        _savedSpotsRepository.toGeoJsonString(),
+      );
+    } catch (error) {
+      debugPrint('Error updating saved spots ring source: $error');
+    }
+  }
+
+  Future<void> _syncDestinationLayer() async {
+    final map = _mapboxMap;
+    if (!mounted || map == null) return;
+    try {
+      final exists = await map.styleSourceExists(_destinationSourceId);
+      if (!exists || !mounted || _mapboxMap == null) return;
+      await map.setStyleSourceProperty(
+        _destinationSourceId,
+        'data',
+        _destinationGeoJson(),
+      );
+    } catch (error) {
+      debugPrint('Error updating destination pin source: $error');
+    }
   }
 
   void _dismissSelectedSpot() {
@@ -448,17 +715,17 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     final map = _mapboxMap;
     if (map == null) return;
 
-    final renderObject = _filterBarKey.currentContext?.findRenderObject();
-    final filterBarHeight = renderObject is RenderBox && renderObject.hasSize
+    final renderObject = _headerOverlayKey.currentContext?.findRenderObject();
+    final headerHeight = renderObject is RenderBox && renderObject.hasSize
         ? renderObject.size.height
-        : (defaultTargetPlatform == TargetPlatform.iOS ? 60.0 : 64.0);
+        : (defaultTargetPlatform == TargetPlatform.iOS ? 112.0 : 120.0);
     final topSafeInset = MediaQuery.paddingOf(context).top;
 
     // iOS Mapbox OrnamentsManager offsets margins from safeAreaLayoutGuide,
     // while Android offsets from the top edge of MapView.
     final targetMarginTop = defaultTargetPlatform == TargetPlatform.android
-        ? topSafeInset + filterBarHeight + 8.0
-        : filterBarHeight + 8.0;
+        ? topSafeInset + headerHeight + 8.0
+        : headerHeight + 8.0;
 
     if (_lastCompassMarginTop == targetMarginTop) return;
     _lastCompassMarginTop = targetMarginTop;
@@ -757,6 +1024,49 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
 
     _registerMapInteractions(map);
 
+    try {
+      await map.addSource(
+        mapbox.GeoJsonSource(
+          id: _savedSpotsSourceId,
+          data: _savedSpotsRepository.toGeoJsonString(),
+        ),
+      );
+      await map.addLayer(
+        mapbox.CircleLayer(
+          id: _savedSpotsRingLayerId,
+          sourceId: _savedSpotsSourceId,
+          circleRadius: 13.5,
+          circleOpacity: 0.0,
+          circleStrokeWidth: 2.5,
+          circleStrokeColor: _savedRingColor.toARGB32(),
+          circleStrokeOpacity: 0.95,
+        ),
+      );
+    } catch (error) {
+      debugPrint('Error installing saved spots ring layer: $error');
+    }
+
+    try {
+      await map.addSource(
+        mapbox.GeoJsonSource(
+          id: _destinationSourceId,
+          data: _destinationGeoJson(),
+        ),
+      );
+      await map.addLayer(
+        mapbox.CircleLayer(
+          id: _destinationPinLayerId,
+          sourceId: _destinationSourceId,
+          circleRadius: 9.5,
+          circleColor: _destinationPinColor.toARGB32(),
+          circleStrokeWidth: 3.0,
+          circleStrokeColor: Colors.white.toARGB32(),
+        ),
+      );
+    } catch (error) {
+      debugPrint('Error installing destination pin layer: $error');
+    }
+
     if (!mounted) return;
     setState(() {
       _isLoading = false;
@@ -875,12 +1185,13 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
     final safePadding = MediaQuery.paddingOf(context);
     final screenSize = MediaQuery.sizeOf(context);
+    final compactHeader = screenSize.height < 520;
     final compactLandscape =
-        screenSize.height < 520 &&
+        compactHeader &&
         screenSize.width > screenSize.height &&
         screenSize.width >= 420;
     final compactPortraitSheetOpen =
-        _selectedSpot != null && !compactLandscape && screenSize.height < 520;
+        _selectedSpot != null && !compactLandscape && compactHeader;
 
     final mapWidget =
         widget.mapWidgetBuilder?.call(context) ??
@@ -992,41 +1303,206 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
                               child: SafeArea(
                                 bottom: false,
                                 child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Semantics(
-                                    sortKey: const OrdinalSortKey(1.0),
-                                    container: true,
-                                    explicitChildNodes: true,
-                                    child: FocusTraversalOrder(
-                                      order: const NumericFocusOrder(1.0),
-                                      child: KeyedSubtree(
-                                        key: _filterBarKey,
-                                        child: SpotFilterBar(
-                                          selectedFilter: _activeFilter,
-                                          onFilterSelected: _onFilterSelected,
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    KeyedSubtree(
+                                      key: _headerOverlayKey,
+                                      child: compactHeader
+                                          ? SingleChildScrollView(
+                                              scrollDirection: Axis.horizontal,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 12,
+                                                    vertical: 6,
+                                                  ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Semantics(
+                                                    sortKey:
+                                                        const OrdinalSortKey(
+                                                          0.5,
+                                                        ),
+                                                    container: true,
+                                                    explicitChildNodes: true,
+                                                    child: FocusTraversalOrder(
+                                                      order:
+                                                          const NumericFocusOrder(
+                                                            0.5,
+                                                          ),
+                                                      child: MapSearchBar(
+                                                        compact: true,
+                                                        activeDestinationTitle:
+                                                            _activeDestination
+                                                                ?.title,
+                                                        onTapSearch:
+                                                            _openDestinationSearch,
+                                                        onClearDestination:
+                                                            _clearDestination,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Semantics(
+                                                    sortKey:
+                                                        const OrdinalSortKey(
+                                                          0.75,
+                                                        ),
+                                                    container: true,
+                                                    explicitChildNodes: true,
+                                                    child: FocusTraversalOrder(
+                                                      order:
+                                                          const NumericFocusOrder(
+                                                            0.75,
+                                                          ),
+                                                      child:
+                                                          SavedSpotsPillButton(
+                                                            count:
+                                                                _savedSpotsRepository
+                                                                    .count,
+                                                            onPressed:
+                                                                _openSavedSpots,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                  Semantics(
+                                                    sortKey:
+                                                        const OrdinalSortKey(
+                                                          1.0,
+                                                        ),
+                                                    container: true,
+                                                    explicitChildNodes: true,
+                                                    child: FocusTraversalOrder(
+                                                      order:
+                                                          const NumericFocusOrder(
+                                                            1.0,
+                                                          ),
+                                                      child: SpotFilterBar(
+                                                        selectedFilter:
+                                                            _activeFilter,
+                                                        onFilterSelected:
+                                                            _onFilterSelected,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            )
+                                          : Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.fromLTRB(
+                                                        12,
+                                                        8,
+                                                        12,
+                                                        0,
+                                                      ),
+                                                  child: Row(
+                                                    children: [
+                                                      Expanded(
+                                                        child: Semantics(
+                                                          sortKey:
+                                                              const OrdinalSortKey(
+                                                                0.5,
+                                                              ),
+                                                          container: true,
+                                                          explicitChildNodes:
+                                                              true,
+                                                          child: FocusTraversalOrder(
+                                                            order:
+                                                                const NumericFocusOrder(
+                                                                  0.5,
+                                                                ),
+                                                            child: MapSearchBar(
+                                                              activeDestinationTitle:
+                                                                  _activeDestination
+                                                                      ?.title,
+                                                              onTapSearch:
+                                                                  _openDestinationSearch,
+                                                              onClearDestination:
+                                                                  _clearDestination,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 8),
+                                                      Semantics(
+                                                        sortKey:
+                                                            const OrdinalSortKey(
+                                                              0.75,
+                                                            ),
+                                                        container: true,
+                                                        explicitChildNodes:
+                                                            true,
+                                                        child: FocusTraversalOrder(
+                                                          order:
+                                                              const NumericFocusOrder(
+                                                                0.75,
+                                                              ),
+                                                          child:
+                                                              SavedSpotsPillButton(
+                                                                count:
+                                                                    _savedSpotsRepository
+                                                                        .count,
+                                                                onPressed:
+                                                                    _openSavedSpots,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                Semantics(
+                                                  sortKey: const OrdinalSortKey(
+                                                    1.0,
+                                                  ),
+                                                  container: true,
+                                                  explicitChildNodes: true,
+                                                  child: FocusTraversalOrder(
+                                                    order:
+                                                        const NumericFocusOrder(
+                                                          1.0,
+                                                        ),
+                                                    child: SpotFilterBar(
+                                                      selectedFilter:
+                                                          _activeFilter,
+                                                      onFilterSelected:
+                                                          _onFilterSelected,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                    ),
+                                    if (_statusMessage != null) ...[
+                                      const SizedBox(height: 6),
+                                      Padding(
+                                        padding: EdgeInsets.only(
+                                          right: compactLandscape
+                                              ? (isIOS ? 68.0 : 72.0)
+                                              : 0,
+                                        ),
+                                        child: Semantics(
+                                          sortKey: const OrdinalSortKey(1.5),
+                                          container: true,
+                                          explicitChildNodes: true,
+                                          child: FocusTraversalOrder(
+                                            order: const NumericFocusOrder(1.5),
+                                            child: MapStatusBanner(
+                                              message: _statusMessage!,
+                                              onDismiss: _dismissStatusMessage,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ),
-                                  if (_statusMessage != null) ...[
-                                    const SizedBox(height: 6),
-                                    Semantics(
-                                      sortKey: const OrdinalSortKey(1.5),
-                                      container: true,
-                                      explicitChildNodes: true,
-                                      child: FocusTraversalOrder(
-                                        order: const NumericFocusOrder(1.5),
-                                        child: MapStatusBanner(
-                                          message: _statusMessage!,
-                                          onDismiss: _dismissStatusMessage,
-                                        ),
-                                      ),
-                                    ),
+                                    ],
                                   ],
-                                ],
-                              ),
+                                ),
                             ),
                             ),
                           ),
@@ -1081,6 +1557,20 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
                                       child: SpotDetailsSheet(
                                         parkingSpot: _selectedSpot!,
                                         maxHeight: compactSheetMaxHeight,
+                                        isSaved: _savedSpotsRepository.isSaved(
+                                          _selectedSpot!.siteId,
+                                        ),
+                                        onToggleSaved: () => unawaited(
+                                          _toggleSavedSpot(_selectedSpot!),
+                                        ),
+                                        onStreetViewPressed: () =>
+                                            StreetViewLauncher.launchStreetView(
+                                              context,
+                                              spot: _selectedSpot!,
+                                              analytics: _analyticsService,
+                                              onErrorMessage:
+                                                  _showStatusMessage,
+                                            ),
                                         onNavigatePressed: () =>
                                             SpotDirectionsLauncher
                                                 .launchDirections(

@@ -24,6 +24,18 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.visokolov.bikespotnyc.destination</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>bikespotnyc</string>
+				<string>geo</string>
+			</array>
+		</dict>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationQueriesSchemes</key>
@@ -48,6 +60,8 @@
 	<string>BikeSpot NYC uses your location to show you on the map and help find nearby bike parking spots</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Your location is used to show nearby parking locations</string>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>BikeSpot NYC is built by a solo indie developer and free to use. Allowing tracking helps measure which cycling ads help NYC riders discover the app.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -1,0 +1,48 @@
+{
+  "conditions": [
+    {
+      "name": "review_control_50",
+      "expression": "percent('exp_review_prompt_v1') <= 50",
+      "tagColor": "INDIGO"
+    },
+    {
+      "name": "att_after_first_spot_33",
+      "expression": "percent('exp_ios_att_timing_v1') <= 33",
+      "tagColor": "TEAL"
+    },
+    {
+      "name": "att_after_first_nav_33",
+      "expression": "percent('exp_ios_att_timing_v1') between 33 and 66",
+      "tagColor": "ORANGE"
+    }
+  ],
+  "parameters": {
+    "review_prompt_variant": {
+      "defaultValue": {
+        "value": "after_2_navs"
+      },
+      "conditionalValues": {
+        "review_control_50": {
+          "value": "control"
+        }
+      },
+      "description": "MKT-P1-1 / DEV-P1-1: Orthogonal 50/50 Remote Config experiment for the non-gated indie developer review & share prompt ('after_2_navs' vs 'control'). Switch default to 'off' as an immediate kill-switch.",
+      "valueType": "STRING"
+    },
+    "att_prompt_variant": {
+      "defaultValue": {
+        "value": "after_location"
+      },
+      "conditionalValues": {
+        "att_after_first_spot_33": {
+          "value": "after_first_spot"
+        },
+        "att_after_first_nav_33": {
+          "value": "after_first_nav_resume"
+        }
+      },
+      "description": "iOS ATT timing 3-arm Remote Config experiment (orthogonal seed exp_ios_att_timing_v1): 33% 'after_first_spot', 33% 'after_first_nav_resume', 34% default 'after_location' (ensures default fallback prompts on first launch).",
+      "valueType": "STRING"
+    }
+  }
+}
