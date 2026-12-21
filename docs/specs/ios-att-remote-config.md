@@ -10,10 +10,11 @@
 ## 1. Problem & Evidence
 - **Goal:** Enable iOS App Tracking Transparency (`ATTrackingManager`) and link `AdSupport.framework` cleanly (resolving Firebase Analytics `[I-ACS044002]` while keeping `GoogleAdsOnDeviceConversion` `3.8.0` active) and test **when** to prompt iOS riders for maximum opt-in rate with zero retention penalty.
 - **Experiment Design (Orthogonal to `MKT-P1-1` Review Prompt):**
-  - Uses dedicated Remote Config parameter `att_prompt_variant` with independent percentile seed `exp_ios_att_timing_v1` in `remoteconfig.template.json`:
-    - `33%`: `'after_first_spot'` — prompts ~800ms after the rider taps their first rack pin.
-    - `33%`: `'after_first_nav_resume'` — prompts on the first `AppLifecycleState.resumed` after `navCount >= 1` (suppressing `ReviewPromptDialog` during that same resume cycle so two modals never stack).
-    - `34%` (default): `'after_location'` — prompts ~600ms after the Location permission flow settles (ensures Apple App Review sees the prompt on first launch when falling back to default).
+  - **Current Pre-Release / Testing State (`2026-12-21`, live in Firebase Remote Config):** `att_prompt_variant` is set to **`100%` `"after_location"`** in `remoteconfig.template.json` (tagged `[PENDING PROD EXPERIMENT v1.4.0]`) so local/TestFlight testing and Apple App Review deterministically trigger the ATT prompt after the Location dialog.
+  - **Production Experiment Rollout (Stage 5b — activate once iOS `v1.4.0` reaches `READY_FOR_SALE`):** Add conditions using independent percentile seed `exp_ios_att_timing_v1` in `remoteconfig.template.json`:
+    - `att_after_first_spot_33` (`percent('exp_ios_att_timing_v1') <= 33`, `33%`): `'after_first_spot'` — prompts ~800ms after the rider taps their first rack pin.
+    - `att_after_first_nav_33` (`percent('exp_ios_att_timing_v1') between 33 and 66`, `33%`): `'after_first_nav_resume'` — prompts on the first `AppLifecycleState.resumed` after `navCount >= 1` (suppressing `ReviewPromptDialog` during that same resume cycle so two modals never stack).
+    - Default (`34%`): `'after_location'` — prompts ~600ms after the Location permission flow settles.
 
 ---
 
