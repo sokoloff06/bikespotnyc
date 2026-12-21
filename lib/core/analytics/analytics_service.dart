@@ -8,8 +8,14 @@ abstract interface class AnalyticsSink {
   Future<void> logEvent(String name, Map<String, Object> parameters);
 }
 
+/// Optional capability for [AnalyticsSink]s that persist user properties.
+abstract interface class UserPropertySink {
+  /// Updates a user property [name] to [value] for cohort comparisons.
+  Future<void> setUserProperty(String name, String? value);
+}
+
 /// [AnalyticsSink] backed by [FirebaseAnalytics].
-class FirebaseAnalyticsSink implements AnalyticsSink {
+class FirebaseAnalyticsSink implements AnalyticsSink, UserPropertySink {
   /// Creates a [FirebaseAnalyticsSink].
   ///
   /// When [analytics] is omitted, [FirebaseAnalytics.instance] is resolved lazily
@@ -22,6 +28,12 @@ class FirebaseAnalyticsSink implements AnalyticsSink {
   Future<void> logEvent(String name, Map<String, Object> parameters) {
     final analytics = _analytics ?? FirebaseAnalytics.instance;
     return analytics.logEvent(name: name, parameters: parameters);
+  }
+
+  @override
+  Future<void> setUserProperty(String name, String? value) {
+    final analytics = _analytics ?? FirebaseAnalytics.instance;
+    return analytics.setUserProperty(name: name, value: value);
   }
 }
 
@@ -88,6 +100,103 @@ class AnalyticsService {
     return _dispatch('map_filter_changed', <String, Object>{
       'filter': filter,
     });
+  }
+
+  /// Logs once when a user taps Street View on a parking spot card or details screen.
+  Future<void> logStreetViewOpened(
+    ParkingSpot spot, {
+    required String platform,
+  }) {
+    return _dispatch('street_view_opened', <String, Object>{
+      'borough': spot.borough,
+      'site_id': spot.siteId,
+      'rack_type': spot.rackType.displayName,
+      'platform': platform,
+    });
+  }
+
+  /// Logs once when a user selects a searched, pasted, shared, or recent destination.
+  Future<void> logDestinationSearched({
+    required String source,
+    required String resultType,
+  }) {
+    return _dispatch('destination_searched', <String, Object>{
+      'source': source,
+      'result_type': resultType,
+    });
+  }
+
+  /// Logs once when a user bookmarks or removes a saved parking spot.
+  Future<void> logSpotSavedToggled(
+    ParkingSpot spot, {
+    required bool isSaved,
+    required int savedCount,
+  }) {
+    return _dispatch('spot_saved_toggled', <String, Object>{
+      'borough': spot.borough,
+      'site_id': spot.siteId,
+      'rack_type': spot.rackType.displayName,
+      'action': isSaved ? 'saved' : 'removed',
+      'saved_count': savedCount,
+    });
+  }
+
+  /// Logs once when iOS ATT authorization is requested by the timing experiment.
+  Future<void> logAttPromptRequested({
+    required String variant,
+    required String trigger,
+  }) {
+    return _dispatch('att_prompt_requested', <String, Object>{
+      'variant': variant,
+      'trigger': trigger,
+    });
+  }
+
+  /// Logs once when iOS ATT authorization returns a status.
+  Future<void> logAttPromptResult({
+    required String variant,
+    required String trigger,
+    required String status,
+  }) {
+    return _dispatch('att_prompt_result', <String, Object>{
+      'variant': variant,
+      'trigger': trigger,
+      'status': status,
+    });
+  }
+
+  /// Syncs active Remote Config experiment arms as GA4 user properties so
+  /// control vs. treatment cohorts can be compared in GA4 Explorations.
+  Future<void> syncExperimentUserProperties({
+    required String reviewVariant,
+    String? attVariant,
+  }) async {
+    await _setUserProperty('rc_review_variant', _truncateUserProperty(reviewVariant));
+    if (defaultTargetPlatform == TargetPlatform.iOS && attVariant != null) {
+      await _setUserProperty('rc_att_variant', _truncateUserProperty(attVariant));
+    }
+  }
+
+  String _truncateUserProperty(String value) {
+    final trimmed = value.trim();
+    return trimmed.length <= 36 ? trimmed : trimmed.substring(0, 36);
+  }
+
+  Future<void> _setUserProperty(String name, String? value) async {
+    for (final sink in _sinks) {
+      if (sink is! UserPropertySink) {
+        continue;
+      }
+      try {
+        await (sink as UserPropertySink).setUserProperty(name, value);
+      } catch (error, stackTrace) {
+        if (_onError != null) {
+          _onError(error, stackTrace);
+        } else {
+          debugPrint('Analytics sink failed for user property $name: $error');
+        }
+      }
+    }
   }
 
   Future<void> _dispatch(String name, Map<String, Object> parameters) async {

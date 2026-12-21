@@ -3,7 +3,7 @@
 - **Slug:** `street-metadata-street-view`
 - **Roadmap ID:** `DEV-P2-1` (`P2.1`)
 - **Owner / Strategist:** `product-strategist`
-- **Status:** `Ready for Dev` *(Wave 2 — sequenced after `DEV-P0-2` modularizes `lib/core/models/` and `lib/features/spot_details/`)*
+- **Status:** `Implemented on develop (Wave 3)` *(street metadata shipped in `1.3.0+19`; pull-up `SpotDetailsSheet` + 1-tap `StreetViewLauncher` added in Wave 3)*
 - **Target Module(s):** `lib/core/models/parking_spot.dart`, `lib/features/spot_details/`, `lib/core/analytics/analytics_service.dart`, `test/`
 
 ---

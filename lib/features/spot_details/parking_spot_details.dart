@@ -1,6 +1,7 @@
 import 'package:bikespotnyc/core/analytics/analytics_service.dart';
 import 'package:bikespotnyc/core/models/parking_spot.dart';
 import 'package:bikespotnyc/features/spot_details/spot_directions_launcher.dart';
+import 'package:bikespotnyc/features/spot_details/street_view_launcher.dart';
 import 'package:bikespotnyc/features/spot_details/widgets/adaptive_details_body.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
@@ -33,11 +34,21 @@ class ParkingSpotDetails extends StatelessWidget {
     );
   }
 
+  Future<void> _openStreetView(BuildContext context) {
+    final analytics = analyticsService ?? context.read<AnalyticsService>();
+    return StreetViewLauncher.launchStreetView(
+      context,
+      spot: parkingSpot,
+      analytics: analytics,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final body = AdaptiveDetailsBody(
       parkingSpot: parkingSpot,
       onNavigatePressed: () => _showMapSelection(context),
+      onStreetViewPressed: () => _openStreetView(context),
     );
 
     if (defaultTargetPlatform == TargetPlatform.iOS) {

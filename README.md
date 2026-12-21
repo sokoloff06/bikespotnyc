@@ -9,7 +9,7 @@ Cross-platform Flutter mobile app (`com.visokolov.bikespotnyc`, `v1.3.0+19`) tha
 - **Rack Details & Photos:** Displays borough, site ID, rack type (`Large Hoop`, `Small Hoop`, `U-Rack`, `Wave Rack`, `Bike Corral`, `Sled`, `Opal`, `Byrne`, `Staple`, `Other`), and rack reference imagery under `assets/images/racks/`.
 - **1-Tap Turn-by-Turn Navigation:** Launches Apple Maps, Google Maps, or Waze on iOS (`CupertinoActionSheet` via `map_launcher`), and `geo:` navigation intents (with `map_launcher` fallback) on Android.
 - **Platform-Adaptive & Accessible UI:** Native `CupertinoApp` on iOS and Material 3 `MaterialApp` on Android (light & dark themes), high-contrast primary palette (`#0056B3`), WCAG AA tap targets (`>=44x44` pt iOS / `>=48x48` dp Android), `Semantics` labels/headers/live regions, and `2.0x` dynamic text-scale support.
-- **Telemetry & Attribution:** Firebase Crashlytics error reporting, centralized multi-sink `AnalyticsService` (`parking_details` on tap, `navigation` on directions launch), and iOS On-Device Measurement (`GoogleAdsOnDeviceConversion`).
+- **Telemetry, Remote Config & Attribution:** Firebase Crashlytics error reporting, centralized `RemoteConfigService` (`remoteconfig.template.json` orthogonal experiments for review prompt & iOS ATT timing), multi-sink `AnalyticsService` with GA4 cohort user properties (`rc_review_variant`, `rc_att_variant`), and iOS On-Device Measurement (`GoogleAdsOnDeviceConversion`).
 
 ## Tech Stack & App Identity
 
@@ -75,7 +75,7 @@ flutter run --dart-define-from-file=api_keys.json
 flutter analyze
 flutter test
 ```
-The automated test suite covers `93` unit, widget, and accessibility tests across `test/core/` and `test/features/`.
+The automated test suite covers `114` unit, widget, and accessibility tests across `test/core/` and `test/features/`.
 
 ## Release & CI/CD
 

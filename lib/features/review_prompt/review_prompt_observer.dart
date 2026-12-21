@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bikespotnyc/core/analytics/analytics_service.dart';
+import 'package:bikespotnyc/features/att/att_prompt_service.dart';
 import 'package:bikespotnyc/features/review_prompt/review_prompt_dialog.dart';
 import 'package:bikespotnyc/features/review_prompt/review_prompt_service.dart';
 import 'package:flutter/widgets.dart';
@@ -23,6 +24,7 @@ class ReviewPromptObserver extends NavigatorObserver
   final AnalyticsService _analytics;
   final GlobalKey<NavigatorState> _navigatorKey;
   final ReviewPromptPresenter _dialogPresenter;
+  final AttPromptService? _attPromptService;
   final List<Route<dynamic>> _routeStack = <Route<dynamic>>[];
 
   /// Creates a [ReviewPromptObserver].
@@ -31,10 +33,12 @@ class ReviewPromptObserver extends NavigatorObserver
     required AnalyticsService analytics,
     required GlobalKey<NavigatorState> navigatorKey,
     ReviewPromptPresenter? dialogPresenter,
+    AttPromptService? attPromptService,
   }) : _service = service,
        _analytics = analytics,
        _navigatorKey = navigatorKey,
-       _dialogPresenter = dialogPresenter ?? ReviewPromptDialog.show;
+       _dialogPresenter = dialogPresenter ?? ReviewPromptDialog.show,
+       _attPromptService = attPromptService;
 
   /// Whether a modal [PopupRoute] is currently active on the observed navigator.
   bool get hasActivePopupRoute =>
@@ -89,6 +93,18 @@ class ReviewPromptObserver extends NavigatorObserver
     }
 
     try {
+      final attService = _attPromptService;
+      if (attService != null) {
+        final navCount = await _service.getNavCount();
+        final requestedAtt = await attService.maybeRequestOnResume(
+          navCount: navCount,
+        );
+        if (requestedAtt) {
+          // Never stack ReviewPromptDialog on the same resume transition as ATT.
+          return false;
+        }
+      }
+
       final eligibility = await _service.evaluateEligibility(
         ignoreActiveLock: true,
       );
