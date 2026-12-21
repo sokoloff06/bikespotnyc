@@ -16,14 +16,14 @@
           "value": "control"
         }
       },
-      "description": "MKT-P1-1 / DEV-P1-1 (active for v1.3.0+ prod): Orthogonal 50/50 Remote Config experiment for the non-gated indie developer review & share prompt ('after_2_navs' vs 'control'). Switch default to 'off' as an immediate kill-switch.",
+      "description": "MKT-P1-1 (active v1.3.0+): 50/50 indie review & share prompt ('after_2_navs' vs 'control'). Switch default to 'off' as an immediate kill-switch.",
       "valueType": "STRING"
     },
     "att_prompt_variant": {
       "defaultValue": {
         "value": "after_location"
       },
-      "description": "[PENDING PROD EXPERIMENT v1.4.0] Currently 100% 'after_location' for deterministic pre-release testing and Apple App Review. Upon v1.4.0 production release (once iOS is READY_FOR_SALE), activate 3-arm orthogonal split (seed exp_ios_att_timing_v1): <=33 -> 'after_first_spot', between 33 and 66 -> 'after_first_nav_resume', default 34% -> 'after_location'.",
+      "description": "[PENDING PROD EXPERIMENT v1.4.0] 100% 'after_location' for testing & App Review. On v1.4.0 READY_FOR_SALE, add exp_ios_att_timing_v1: <=33 after_first_spot, 33..66 after_first_nav_resume, default after_location.",
       "valueType": "STRING"
     }
   }
