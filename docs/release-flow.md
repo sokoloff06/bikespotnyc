@@ -8,6 +8,7 @@ flowchart LR
   S2 --> S3["3. store info<br/>(workflow_dispatch prepare_only / internal)"]
   S3 --> S4["4. testing<br/>(User verification gate)"]
   S4 --> S5["5. promote via separate CI run<br/>(workflow_dispatch, 0 new commits)"]
+  S5 --> S5B["5b. activate pending<br/>Remote Config experiments"]
 ```
 
 ---
@@ -200,6 +201,22 @@ Since raw `/actions/runs/{id}/logs` return HTTP `403` without admin auth on publ
    - Play Promotion expects: `Google Play production release committed: versionCode=<N> (<X.Y.Z>) status=completed`
    - iOS Submission expects: `Submitted reviewSubmission <id>; state=WAITING_FOR_REVIEW`
 4. Cross-verify iOS via `app-store-connect` MCP `list_app_store_versions` (`appId: "6753570808"`) -> confirm `X.Y.Z` shows `"appStoreState": "WAITING_FOR_REVIEW"`.
+
+### Stage 5b: Activate Pending Firebase Remote Config Experiments (`remoteconfig.template.json`)
+Whenever a release ships new Remote Config–gated features or A/B experiments, keep them set to a **100% deterministic test/review-safe default** during internal/TestFlight testing (`Stages 2–4`) and tag their `description` in [`remoteconfig.template.json`](../remoteconfig.template.json) with `[PENDING PROD EXPERIMENT vX.Y.Z]`.
+
+When promoting `vX.Y.Z` to production:
+1. **Audit Pending Experiments:** Check [`remoteconfig.template.json`](../remoteconfig.template.json), `docs/specs/*.md`, and [`docs/roadmap.md`](./roadmap.md) for any `[PENDING PROD EXPERIMENT]` entries targeting `vX.Y.Z`.
+2. **Respect Apple App Review Determinism:**
+   - If a pending experiment alters an App Review–inspected system prompt (e.g., iOS ATT `att_prompt_variant`), keep `100%` `"after_location"` live while iOS `vX.Y.Z` is `WAITING_FOR_REVIEW` / `IN_REVIEW` so Apple reviewers deterministically encounter the prompt on first launch, and deploy the multi-arm percentile split as soon as iOS transitions to **`READY_FOR_SALE`**.
+   - Non-review-sensitive experiments can be activated immediately alongside Stage 5 promotion.
+3. **Validate, Confirm & Publish Live:**
+   - Update `remoteconfig.template.json` in an isolated worktree (`/tmp/bikespotnyc-wt-rc-<X.Y.Z>`).
+   - Dry-run against Firebase: `firebase deploy --only remoteconfig --dry-run --project bikespot-nyc`
+   - Show the exact diff/splits to the user and obtain explicit confirmation before deploying live.
+   - Publish live: `firebase deploy --only remoteconfig --project bikespot-nyc`
+   - Verify active template version: `firebase remoteconfig:versions:list --project bikespot-nyc`
+   - Commit & merge `remoteconfig.template.json` (and updated spec/roadmap statuses) to `develop`. *(Updating `remoteconfig.template.json` never triggers `android_build.yml` or `ios_build.yml` binary rebuilds.)*
 
 ---
 

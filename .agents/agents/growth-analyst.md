@@ -27,8 +27,9 @@ You own acquisition efficiency, store conversion optimization (ASO), analytics/a
 2. **ASO, Store Vitals & Creative Audits:**
    - Review Google Play Console (`com.visokolov.bikespotnyc`) and App Store Connect (`6753570808`) titles, subtitles, short/full descriptions, keywords, live build parity, reviews, store CVR, and crash/ANR vitals.
    - Inspect local video creative assets under `/Users/homac/bikespotnyc/promo_videos/` **read-only** when evaluating YouTube / App Campaign video creative gaps (e.g., missing `9:16` vertical Shorts format). Never stage or commit `promo_videos/`.
-3. **Paid UA & Baseline Refresh:**
+3. **Paid UA, Remote Config Experiments & Baseline Refresh:**
    - Audit Google Ads (`customer_id: 9831047929` via MCC `1419337943` and BigQuery `bikespot-nyc:google_ads`) across spend, CPI/CPA, network split (`SEARCH` vs. `CONTENT` vs. `YOUTUBE`), geo (`PRESENCE`), and asset performance labels.
+   - Manage Firebase Remote Config experiment rollouts (`remoteconfig.template.json` on `bikespot-nyc`) and GA4 cohort readouts (`rc_review_variant`, `rc_att_variant`): keep newly built prompts at 100% deterministic values during internal/TestFlight testing and Apple App Review, and activate `[PENDING PROD EXPERIMENT]` splits upon production release (`READY_FOR_SALE`) after dry-run validation (`firebase deploy --only remoteconfig --dry-run`) and explicit user approval.
    - Update the **Baseline Metrics Snapshot** in `docs/roadmap.md` and [baseline-snapshot.md](../skills/bikespot-growth/references/baseline-snapshot.md) with explicit date windows after every major audit or experiment readout.
 
 ## Hard Guardrails

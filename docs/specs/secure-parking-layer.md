@@ -3,8 +3,8 @@
 - **Slug:** `secure-parking-layer`
 - **Roadmap ID:** `DEV-P2-5` (`P2.6`)
 - **Owner / Strategist:** `product-strategist`
-- **Status:** `Draft — Research Complete & Backend Decision Needed`
-- **Target Module(s):** `lib/core/models/secure_spot.dart`, `lib/core/data/secure_spots_repository.dart`, `lib/features/secure_parking/`, `lib/features/map/parking_map_screen.dart`, `assets/secure_spots.geojson`, *(new ETL script or external backend repo)*
+- **Status:** `Ready for Full-Stack Spec/Dev — Backend Repo Confirmed (sokoloff06/bikespotnyc-cloud)`
+- **Target Module(s):** `sokoloff06/bikespotnyc-cloud` *(scheduled GeoJSON ETL -> Firebase Storage `/files/secure_parking.geojson`)* + `sokoloff06/bikespotnyc` (`lib/core/models/secure_spot.dart`, `lib/core/data/secure_spots_repository.dart`, `lib/features/secure_parking/`, `lib/features/map/parking_map_screen.dart`, `assets/secure_spots.geojson`)
 
 ---
 
@@ -14,15 +14,16 @@
 
 ---
 
-## 2. Backend Audit Finding (Same Repo vs. Separate Repo)
-We audited the full git history (`870a5fd..53163ae`), `firebase.json`, `scripts/`, and `.github/workflows/` of `sokoloff06/bikespotnyc`:
-- **No backend code lives in this repository.**
-  - `firebase.json` configures only FlutterFire client platforms (and now `remoteconfig`). There is no `functions/`, no `firestore.rules`, no Cloud Run service, and no scheduled data-sync workflow in this repo.
-  - Historically, `lib/api_service.dart` (commit `870a5fd`) queried NYC Open Data directly (`592z-n7dk.json`), and commit `412a500` switched the app to read a pre-built **`/files/bike_spots.geojson`** file from Firebase Storage (`bikespot-nyc`). Whatever script or Cloud Function currently refreshes `/files/bike_spots.geojson` lives **outside** this repo (or is run manually).
-- **What You Need to Decide Before Implementation:**
-  - **Option A — Connect Your Existing Backend Repo:** If you already maintain a separate repo/Cloud Function that generates `/files/bike_spots.geojson`, extend that repo to emit `/files/secure_parking.geojson` to the same Firebase Storage bucket (`gs://bikespot-nyc.firebasestorage.app/files/secure_parking.geojson`).
-  - **Option B — Self-Contained `$0/mo` Scheduled ETL in This Repo *(Recommended if no live backend repo exists)*:** Add `scripts/build_secure_parking_geojson.py` + a weekly GitHub Actions cron workflow (`.github/workflows/sync_secure_parking.yml`) that fetches public NYC Open Data feeds, merges the curated pods manifest, geocodes new garage records using cached coordinates, and uploads `/files/secure_parking.geojson` to Firebase Storage (zero always-on server cost, zero new Firebase Functions billing).
-  - **Note on Live Transactional Backend:** You do **not** need Firestore / Cloud Functions / App Check for `P2.6` v1 (read-only overlay). A live transactional backend is only required later when adding **crowd-reported garage rejections, missing racks, or real-time status** (`P2.8` / `DEV-P2-7`).
+## 2. Backend Repository Architecture (`sokoloff06/bikespotnyc-cloud`)
+- **Confirmed Backend Repository:** **`https://github.com/sokoloff06/bikespotnyc-cloud`** (`git@github.com:sokoloff06/bikespotnyc-cloud.git`), separate from the mobile client repo (`sokoloff06/bikespotnyc`).
+- **Recommended Multi-Repo Workspace Setup on This Mac:**
+  - Clone as a **sibling primary checkout** at `/Users/homac/bikespotnyc-cloud` and add `/Users/homac/bikespotnyc-cloud` as a **second workspace folder** in the same Antigravity window (multi-root workspace).
+  - **Do NOT symlink `bikespotnyc-cloud` inside `/Users/homac/bikespotnyc`:** symlinks inside the Flutter root pollute `dart analyze` / `flutter test` / `dependency_validator`, risk accidental git staging, and still resolve outside the workspace sandbox unless `/Users/homac/bikespotnyc-cloud` is itself an active workspace root.
+  - Follow the same Gitflow isolation (`git -C /Users/homac/bikespotnyc-cloud worktree add -b feature/<slug> /tmp/bikespotnyc-cloud-wt-<slug> origin/develop`) when authoring backend ETL changes.
+- **Integration Pattern (Mirrors `/files/bike_spots.geojson`):**
+  - Extend `bikespotnyc-cloud` to ingest the 4 NYC secure/covered sources below, geocode & cache DCWP garage addresses by `license_nbr`, validate schema, and upload **`/files/secure_parking.geojson`** to Firebase Storage (`bikespot-nyc`).
+  - Ship an initial snapshot as bundled `assets/secure_spots.geojson` in `bikespotnyc` so cold/offline launches work with zero network dependency while `SecureSpotsRepository` syncs `/files/secure_parking.geojson` atomically in the background.
+  - **Note on Live Transactional Backend:** You do **not** need Firestore / App Check for `P2.6` v1 (read-only GeoJSON overlay). A transactional write backend is only needed later for **crowd-reported garage rejections, missing racks, or live status** (`P2.8` / `DEV-P2-7`).
 
 ---
 
