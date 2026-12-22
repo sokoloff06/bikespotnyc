@@ -30,7 +30,7 @@
 
 ### 2.1 Supported Native Routes
 
-Identical path semantics apply across the custom scheme (`bikespotnyc://...`) and HTTPS Universal/App Links (`https://<host>/...`), where default `<host>` is `bikespot-nyc.web.app` via `DeepLinkConfig.primaryHost`:
+Identical path semantics apply across the custom scheme (`bikespotnyc://...`) and HTTPS Universal/App Links (`https://<host>/...`), where default `<host>` is `bikespot.visokolov.com` via `DeepLinkConfig.primaryHost` (with `bikespot-nyc.web.app` as secondary Firebase Hosting origin):
 
 | Route Type | Custom Scheme | HTTPS Universal / App Link | App Behavior |
 | :--- | :--- | :--- | :--- |
@@ -54,10 +54,10 @@ Identical path semantics apply across the custom scheme (`bikespotnyc://...`) an
   - `CupertinoButton` bordered/tinted styling for **Share Spot** (`>=44x44` pt minimum tap target).
   - `ios/Runner/SceneDelegate.swift` subclasses `FlutterSceneDelegate` to intercept Universal Links (`continue userActivity`) and custom URL schemes (`openURLContexts` + `willConnectTo` cold start).
   - `ios/Runner/Info.plist` sets `FlutterDeepLinkingEnabled = false` and points `UISceneDelegateClassName` to `$(PRODUCT_MODULE_NAME).SceneDelegate`.
-  - `ios/Runner/Runner.entitlements` declares `com.apple.developer.associated-domains` with `applinks:bikespot-nyc.web.app`.
+  - `ios/Runner/Runner.entitlements` declares `com.apple.developer.associated-domains` with `applinks:bikespot.visokolov.com`.
 - **Android (`Material`):**
   - `OutlinedButton.icon` styling for **Share Spot** (`>=48x48` dp minimum tap target).
-  - `android/app/src/main/AndroidManifest.xml` sets `<meta-data android:name="flutter_deeplinking_enabled" android:value="false" />`, preserves `android:launchMode="singleTop"`, preserves existing `ACTION_SEND`, `geo:`, and `bikespotnyc://` intent filters, and adds `<intent-filter android:autoVerify="true">` for `https://bikespot-nyc.web.app` scoped to `/spot`, `/map`, `/destination`, `/search`, and `/saved`.
+  - `android/app/src/main/AndroidManifest.xml` sets `<meta-data android:name="flutter_deeplinking_enabled" android:value="false" />`, preserves `android:launchMode="singleTop"`, preserves existing `ACTION_SEND`, `geo:`, and `bikespotnyc://` intent filters, and adds `<intent-filter android:autoVerify="true">` for `https://bikespot.visokolov.com` scoped to `/spot`, `/map`, `/destination`, `/search`, and `/saved`.
 
 ### 2.4 Edge Cases & Offline Behavior
 - **100% Offline Resolution:** `spot/<site_id>`, `map`, `saved`, and coordinate links resolve strictly from cached or bundled `bike_spots.geojson` (`assets/spots.geojson`) with zero network calls.
@@ -88,13 +88,13 @@ Native deep links and AppsFlyer OneLink are designed to coexist permanently with
 | :--- | :--- | :--- | :--- | :--- |
 | **Native Custom Scheme** | `bikespotnyc://spot/S.0032922` | `SceneDelegate` / `AppDelegate` (iOS), `MainActivity` (Android) -> `NativeDeepLinkBridge` | `DeepLinkRouter` | No |
 | **OS Map / Share Intents** | `geo:40.7429,-74.0041` / Android `ACTION_SEND` | `SceneDelegate` / `AppDelegate` / `MainActivity` -> `NativeDeepLinkBridge` | `DeepLinkRouter` -> `DestinationSearchService` | No |
-| **Native HTTPS Universal / App Links** | `https://bikespot-nyc.web.app/spot/S.0032922` *(or future custom domain)* | `SceneDelegate` / `MainActivity` -> `NativeDeepLinkBridge` | `DeepLinkRouter` | No *(web store fallback)* |
+| **Native HTTPS Universal / App Links** | `https://bikespot.visokolov.com/spot/S.0032922` *(secondary: `bikespot-nyc.web.app`)* | `SceneDelegate` / `MainActivity` -> `NativeDeepLinkBridge` | `DeepLinkRouter` | No *(web store fallback)* |
 | **AppsFlyer OneLink** *(future `P2.9`)* | `https://bikespotnyc.onelink.me/...` | `AppsFlyerLib` (`continue(userActivity)` on iOS; `setIntent` on Android) -> `AppsFlyerDeepLinkAdapter` | `DeepLinkRouter` (`dispatchExternalTarget`) | Yes *(OneLink)* |
 
 ### 3.2 Five Non-Negotiable Coexistence Guardrails
 1. **Disable Flutter's Built-In Deep Link Handler:** Explicitly set `<key>FlutterDeepLinkingEnabled</key><false/>` in `ios/Runner/Info.plist` and `<meta-data android:name="flutter_deeplinking_enabled" android:value="false" />` in `android/app/src/main/AndroidManifest.xml`. This prevents Flutter `3.47+` from hijacking incoming URLs, causing iOS Safari bounce loops, or racing with `appsflyer_sdk`.
 2. **Host-Based Native Dispatch Boundary:**
-   - **iOS (`SceneDelegate.swift` + `AppDelegate.swift` fallback):** Inspect `url.host?.lowercased()`. Native hosts (`bikespot-nyc.web.app` / configured `nativeHosts`) and native schemes (`bikespotnyc`, `geo`) route exclusively to `DeepLinkBridge`. When `P2.9` adds `AppsFlyerLib`, `*.onelink.me` (and any AppsFlyer branded host) forwards **only** to `AppsFlyerLib.shared().continue(userActivity, restorationHandler: nil)` and skips `DeepLinkBridge`.
+   - **iOS (`SceneDelegate.swift` + `AppDelegate.swift` fallback):** Inspect `url.host?.lowercased()`. Native hosts (`bikespot.visokolov.com`, `bikespot-nyc.web.app` / configured `supportedHosts`) and native schemes (`bikespotnyc`, `geo`) route exclusively to `DeepLinkBridge`. When `P2.9` adds `AppsFlyerLib`, `*.onelink.me` (and any AppsFlyer branded host) forwards **only** to `AppsFlyerLib.shared().continue(userActivity, restorationHandler: nil)` and skips `DeepLinkBridge`.
    - **Android (`MainActivity.kt`):** Keep `setIntent(intent)` inside `onNewIntent(intent)` (required by `appsflyer_sdk`). Forward native schemes/hosts and `ACTION_SEND` payloads to `DeepLinkBridge`, and explicitly skip `*.onelink.me` hosts so `appsflyer_sdk` handles them exclusively.
 3. **Single Shared Dart `DeepLinkRouter` & `DeepLinkTarget` Contract:** Both `NativeDeepLinkBridge` and the future `AppsFlyerDeepLinkAdapter` (`P2.9`, inside `lib/core/analytics/analytics_service.dart` or a small adapter) emit typed `DeepLinkTarget` objects into one `DeepLinkRouter`. Zero `appsflyer_sdk` imports ever enter `lib/features/deep_linking/` or `lib/features/map/parking_map_screen.dart`.
 4. **Short-Window Deduplication (`2s`):** `DeepLinkRouter` suppresses identical `target.dedupeKey` emissions arriving within `2 seconds` to guard against duplicate delivery across iOS `SceneDelegate` / `AppDelegate` hooks or SDK overlap.
@@ -105,7 +105,7 @@ Native deep links and AppsFlyer OneLink are designed to coexist permanently with
 ## 4. Architecture, Static Hosting (`bikespotnyc-cloud`) & File Boundaries
 
 ### 4.1 Dart Module (`lib/features/deep_linking/`)
-- `deep_link_config.dart`: Defines `primaryHost` (`'bikespot-nyc.web.app'`), `supportedHosts`, `oneLinkHostSuffix` (`'.onelink.me'`), `appStoreUrl`, `playStoreUrl`, and NYC bounding box constants.
+- `deep_link_config.dart`: Defines `primaryHost` (`'bikespot.visokolov.com'`), `supportedHosts` (`{'bikespot.visokolov.com', 'bikespot-nyc.web.app'}`), `oneLinkHostSuffix` (`'.onelink.me'`), `appStoreUrl`, `playStoreUrl`, and NYC bounding box constants.
 - `deep_link_target.dart`: Sealed class hierarchy (`SpotDeepLink`, `MapCameraDeepLink`, `DestinationDeepLink`, `SavedSpotsDeepLink`, `HomeDeepLink`) carrying canonical `dedupeKey` plus analytics metadata (`scheme`, `routeType`, `source`, `launchType`).
 - `deep_link_parser.dart`: Pure, 100%-unit-testable parser supporting `https://<supportedHost>/...`, `bikespotnyc://...`, `geo:...`, and `ACTION_SEND` text payloads — reusing `SharedDestinationParser` for destination/map-share parsing with zero duplicated regexes.
 - `native_deep_link_bridge.dart`: Unified `MethodChannel('com.visokolov.bikespotnyc/deep_links')` handling `consumeInitialLink` and `onLinkReceived` with structured payload `{raw, kind, isColdStart}`. Cleanly replaces/supersedes `IncomingDestinationBridge` so only one native channel owns incoming intents/URLs.
@@ -120,36 +120,51 @@ Native deep links and AppsFlyer OneLink are designed to coexist permanently with
   - `ios/Runner/SceneDelegate.swift`: Subclasses `FlutterSceneDelegate`; overrides `scene(_:willConnectTo:options:)`, `scene(_:openURLContexts:)`, and `scene(_:continue:)` with host-based dispatch to the shared `AppDelegate` bridge queue.
   - `ios/Runner/AppDelegate.swift`: Hosts the shared pending-link queue and `MethodChannel('com.visokolov.bikespotnyc/deep_links')` (registered on `engineBridge.applicationRegistrar.messenger()`), plus pre-scene fallback hooks.
   - `ios/Runner/Info.plist`: Sets `UISceneDelegateClassName` to `$(PRODUCT_MODULE_NAME).SceneDelegate` and `<key>FlutterDeepLinkingEnabled</key><false/>`.
-  - `ios/Runner/Runner.entitlements`: Declares `com.apple.developer.associated-domains` -> `applinks:bikespot-nyc.web.app`.
+  - `ios/Runner/Runner.entitlements`: Declares `com.apple.developer.associated-domains` -> `applinks:bikespot.visokolov.com`.
   - `ios/Runner.xcodeproj/project.pbxproj`: Sets `CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;` for Debug, Profile, and Release `Runner` configurations (Team ID `KX5V8R5D9N`, Bundle ID `com.visokolov.bikespotnyc`).
 - **Android:**
-  - `android/app/src/main/AndroidManifest.xml`: Adds `<meta-data android:name="flutter_deeplinking_enabled" android:value="false" />` and `<intent-filter android:autoVerify="true">` for `https://bikespot-nyc.web.app` with path prefixes `/spot`, `/map`, `/destination`, `/search`, `/saved` (retaining existing `ACTION_SEND`, `geo:`, and `bikespotnyc://` filters and `launchMode="singleTop"`).
+  - `android/app/src/main/AndroidManifest.xml`: Adds `<meta-data android:name="flutter_deeplinking_enabled" android:value="false" />` and `<intent-filter android:autoVerify="true">` for `https://bikespot.visokolov.com` with path prefixes `/spot`, `/map`, `/destination`, `/search`, `/saved` (retaining existing `ACTION_SEND`, `geo:`, and `bikespotnyc://` filters and `launchMode="singleTop"`).
   - `android/app/src/main/kotlin/com/visokolov/bikespotnyc/MainActivity.kt`: Upgrades channel to `com.visokolov.bikespotnyc/deep_links`, keeps `setIntent(intent)` in `onNewIntent`, and emits structured `{raw, kind, isColdStart}` payloads while skipping `*.onelink.me` hosts.
 
 ### 4.4 Companion Backend Static Hosting (`sokoloff06/bikespotnyc-cloud`)
-Add a `"hosting"` section to `bikespotnyc-cloud/firebase.json`:
+Add a `"hosting"` section to `bikespotnyc-cloud/firebase.json` *(deployed live to Firebase Hosting `bikespot-nyc` serving `bikespot.visokolov.com` and `bikespot-nyc.web.app`)*:
 
 ```json
 "hosting": {
   "public": "hosting/public",
-  "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+  "ignore": [
+    "firebase.json",
+    "**/node_modules/**",
+    "**/.DS_Store"
+  ],
   "headers": [
     {
       "source": "/.well-known/apple-app-site-association",
-      "headers": [{ "key": "Content-Type", "value": "application/json" }]
+      "headers": [
+        { "key": "Content-Type", "value": "application/json" },
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
     },
     {
       "source": "/.well-known/assetlinks.json",
-      "headers": [{ "key": "Content-Type", "value": "application/json" }]
+      "headers": [
+        { "key": "Content-Type", "value": "application/json" },
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
     }
   ],
   "rewrites": [
-    { "source": "/!(.*\\.well-known.*)", "destination": "/index.html" }
+    { "source": "/spot/**", "destination": "/index.html" },
+    { "source": "/map", "destination": "/index.html" },
+    { "source": "/map/**", "destination": "/index.html" },
+    { "source": "/destination", "destination": "/index.html" },
+    { "source": "/search", "destination": "/index.html" },
+    { "source": "/saved", "destination": "/index.html" }
   ]
 }
 ```
 
-*(Note: verify rewrite precedence in Firebase Hosting so `/.well-known/*` files are always served directly as static HTTP `200` `application/json` — Firebase serves existing static files before applying rewrites, and adding an explicit negative check guarantees no SPA fallback intercepts verification files.)*
+*(CRITICAL: Do **not** add `"**/.*"` to `"ignore"` — Firebase Hosting would silently skip the `.well-known/` directory. Explicit path rewrites also guarantee `/.well-known/*` is never rewritten and always returns static HTTP `200` `application/json`.)*
 
 **`hosting/public/.well-known/apple-app-site-association`:**
 ```json
@@ -181,15 +196,15 @@ Add a `"hosting"` section to `bikespotnyc-cloud/firebase.json`:
       "namespace": "android_app",
       "package_name": "com.visokolov.bikespotnyc",
       "sha256_cert_fingerprints": [
-        "<PLAY_APP_SIGNING_SHA256_FINGERPRINT>"
+        "F7:04:25:07:44:26:DE:31:C1:11:0D:CC:DF:0C:AD:CE:C3:2F:57:0D:1E:BD:0E:99:10:BB:4F:FA:48:2A:F0:44"
       ]
     }
   }
 ]
 ```
-*(Retrieve `<PLAY_APP_SIGNING_SHA256_FINGERPRINT>` from Google Play Console -> Setup -> App integrity -> App signing key certificate. Never commit keystores or secret credential files. For local debug testing, optionally add the debug keystore SHA-256 temporarily without committing it to production.)*
+*(Live fingerprint sourced from Firebase Android app `1:557379891934:android:5e22b8aa0a77fc9f39884f`. Confirm in Google Play Console -> Setup -> App integrity -> App signing whether Play App Signing uses this exact certificate or a separate one to append. Never commit keystores or secret credential files.)*
 
-> **Cloudflare Zero Trust Access Warning:** If switching later from `bikespot-nyc.web.app` to a custom subdomain under `*.visokolov.com`, **never** put `/.well-known/*` behind Cloudflare Zero Trust Access. Both Apple's CDN and Google's Digital Asset Links verifier require unauthenticated HTTP `200` responses with zero `302` redirects.
+> **Cloudflare Zero Trust Access Warning:** `bikespot.visokolov.com` is configured on Cloudflare as **DNS-only (`proxied: false`)** pointing to `bikespot-nyc.web.app`. Never enable Cloudflare proxying or place `/.well-known/*` behind Cloudflare Zero Trust Access — both Apple's CDN and Google's Digital Asset Links verifier require unauthenticated HTTP `200` responses with zero `302` redirects.
 
 ### 4.5 Exact File Boundaries
 - **Create (`sokoloff06/bikespotnyc`):**
@@ -222,9 +237,11 @@ Add a `"hosting"` section to `bikespotnyc-cloud/firebase.json`:
   - Keep `lib/features/search/shared_destination_parser.dart` intact (reuse it from `deep_link_parser.dart`).
   - Never import `appsflyer_sdk` inside `lib/features/deep_linking/` or `lib/features/map/parking_map_screen.dart`.
 
-### 4.6 Pre-Dev Open Decisions Checklist
-1. **Confirm initial HTTPS host:** `bikespot-nyc.web.app` (zero DNS setup, `$0` Firebase Hosting) vs. a custom subdomain (e.g., `bikespot.visokolov.com` pointed to Firebase Hosting with `/.well-known/*` bypassing Cloudflare Access).
-2. **Platform verification setup:** Retrieve the Google Play App Signing SHA-256 fingerprint from Play Console (`Setup -> App integrity -> App signing`) for `assetlinks.json`, and enable the **Associated Domains** capability on Apple Developer App ID `com.visokolov.bikespotnyc` (Team `KX5V8R5D9N`).
+### 4.6 Pre-Dev Verification & Store Setup Status
+- [x] **Custom domain & DNS:** `bikespot.visokolov.com` registered on Firebase Hosting (`bikespot-nyc`) with Cloudflare **DNS-only (`proxied: false`)** `CNAME` (`bikespot-nyc.web.app`) and `_acme-challenge` `TXT` records (zero Cloudflare Zero Trust Access).
+- [x] **Static verification & fallback hosting deployed (`sokoloff06/bikespotnyc-cloud`):** `/.well-known/apple-app-site-association`, `/.well-known/assetlinks.json` (with Firebase Android app SHA-256), and fallback `index.html` deployed live (`HTTP/2 200`, `Content-Type: application/json`).
+- [ ] **Google Play App Signing confirmation (manual):** Confirm in Google Play Console (`Setup -> App integrity -> App signing`) that `F7:04:25:07:44:26:DE:31:C1:11:0D:CC:DF:0C:AD:CE:C3:2F:57:0D:1E:BD:0E:99:10:BB:4F:FA:48:2A:F0:44` matches the **App signing key certificate** (if Play App Signing uses a separate cert, append it to `hosting/public/.well-known/assetlinks.json` and redeploy Hosting).
+- [ ] **Apple Developer Associated Domains capability:** Auto-enabled by `.github/workflows/ios_build.yml` (`xcodebuild -exportArchive -allowProvisioningUpdates`) when `ios/Runner/Runner.entitlements` lands, or toggle manually beforehand in Apple Developer Portal (`Identifiers -> com.visokolov.bikespotnyc -> Associated Domains`, Team `KX5V8R5D9N`).
 
 ---
 
@@ -257,11 +274,11 @@ All events emit exclusively through `AnalyticsService` (`lib/core/analytics/anal
 - [ ] Verified in `flutter_a11y_agent` review.
 - [ ] **iOS Simulator Verification (ad-hoc signed build):**
   - `xcrun simctl openurl booted "bikespotnyc://spot/S.0032922"`
-  - `xcrun simctl openurl booted "https://bikespot-nyc.web.app/spot/S.0032922"`
-  - `curl -i https://bikespot-nyc.web.app/.well-known/apple-app-site-association` (confirm HTTP `200`, `Content-Type: application/json`, zero redirects).
+  - `xcrun simctl openurl booted "https://bikespot.visokolov.com/spot/S.0032922"`
+  - `curl -i https://bikespot.visokolov.com/.well-known/apple-app-site-association` (confirm HTTP `200`, `Content-Type: application/json`, zero redirects).
 - [ ] **Android Emulator / Device Verification:**
   - `adb shell am start -W -a android.intent.action.VIEW -d "bikespotnyc://spot/S.0032922" com.visokolov.bikespotnyc`
-  - `adb shell am start -W -a android.intent.action.VIEW -d "https://bikespot-nyc.web.app/spot/S.0032922" com.visokolov.bikespotnyc`
-  - `adb shell pm get-app-links com.visokolov.bikespotnyc` (confirm `verified` for `bikespot-nyc.web.app`).
-  - `curl -i https://bikespot-nyc.web.app/.well-known/assetlinks.json` (confirm HTTP `200`, `Content-Type: application/json`, matching Play App Signing SHA-256).
+  - `adb shell am start -W -a android.intent.action.VIEW -d "https://bikespot.visokolov.com/spot/S.0032922" com.visokolov.bikespotnyc`
+  - `adb shell pm get-app-links com.visokolov.bikespotnyc` (confirm `verified` for `bikespot.visokolov.com`).
+  - `curl -i https://bikespot.visokolov.com/.well-known/assetlinks.json` (confirm HTTP `200`, `Content-Type: application/json`, matching Play App Signing SHA-256).
 - [ ] **AppsFlyer Coexistence Sanity Check:** Confirm `FlutterDeepLinkingEnabled = false` (`Info.plist`) and `flutter_deeplinking_enabled = false` (`AndroidManifest.xml`) prevent Safari bounce loops, and confirm `*.onelink.me` hosts are ignored by native `DeepLinkBridge` dispatch.
