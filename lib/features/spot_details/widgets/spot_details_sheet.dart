@@ -36,6 +36,12 @@ class SpotDetailsSheet extends StatefulWidget {
   /// Optional maximum height constraint for compact viewports.
   final double? maxHeight;
 
+  /// Optional compact status badge shown below metadata when collapsed.
+  final Widget? collapsedStatusBadge;
+
+  /// Optional expanded community status & NYC 311 section.
+  final Widget? expandedCommunitySection;
+
   /// Creates a [SpotDetailsSheet].
   const SpotDetailsSheet({
     super.key,
@@ -47,6 +53,8 @@ class SpotDetailsSheet extends StatefulWidget {
     this.onToggleSaved,
     this.initialExpanded = false,
     this.maxHeight,
+    this.collapsedStatusBadge,
+    this.expandedCommunitySection,
   });
 
   @override
@@ -57,7 +65,9 @@ class _SpotDetailsSheetState extends State<SpotDetailsSheet> {
   late bool _isExpanded;
   double _cumulativeDragDy = 0.0;
 
-  bool get _canExpand => widget.onStreetViewPressed != null;
+  bool get _canExpand =>
+      widget.onStreetViewPressed != null ||
+      widget.expandedCommunitySection != null;
 
   bool get _isCorral =>
       widget.parkingSpot.rackType == RackType.bikeCorral ||
@@ -502,24 +512,37 @@ class _SpotDetailsSheetState extends State<SpotDetailsSheet> {
               closeButton,
             ],
           ),
+          if (widget.collapsedStatusBadge != null) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: widget.collapsedStatusBadge!,
+            ),
+          ],
           AnimatedSize(
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
-            child: _isExpanded && streetViewButton != null
+            child: _isExpanded &&
+                    (streetViewButton != null ||
+                        widget.expandedCommunitySection != null)
                 ? Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        expandedPhoto,
-                        const SizedBox(height: 10),
-                        if (programText != null)
-                          Text(programText, style: metaStyle),
-                        Text('Coordinates: $coordsText', style: metaStyle),
-                        const SizedBox(height: 12),
-                        streetViewButton,
+                        if (streetViewButton != null) ...[
+                          expandedPhoto,
+                          const SizedBox(height: 10),
+                          if (programText != null)
+                            Text(programText, style: metaStyle),
+                          Text('Coordinates: $coordsText', style: metaStyle),
+                          const SizedBox(height: 12),
+                          streetViewButton,
+                        ],
+                        if (widget.expandedCommunitySection != null)
+                          widget.expandedCommunitySection!,
                       ],
                     ),
                   )
@@ -638,10 +661,22 @@ class _SpotDetailsSheetState extends State<SpotDetailsSheet> {
     required Color focusColor,
     required TextStyle labelStyle,
   }) {
+    final hasStreetView = widget.onStreetViewPressed != null;
+    final hasCommunity = widget.expandedCommunitySection != null;
     final label = _isExpanded
         ? 'Collapse spot details'
-        : 'Expand spot details for Street View';
-    final caption = _isExpanded ? 'Less details' : 'Pull up for Street View';
+        : (hasStreetView && hasCommunity
+              ? 'Expand spot details for Street View and community status'
+              : (hasCommunity
+                    ? 'Expand spot details for community status and NYC 311'
+                    : 'Expand spot details for Street View'));
+    final caption = _isExpanded
+        ? 'Less details'
+        : (hasStreetView && hasCommunity
+              ? 'Pull up for Street View & status'
+              : (hasCommunity
+                    ? 'Pull up for status & NYC 311'
+                    : 'Pull up for Street View'));
     final chevron = isIOS
         ? (_isExpanded
               ? CupertinoIcons.chevron_down
@@ -670,8 +705,6 @@ class _SpotDetailsSheetState extends State<SpotDetailsSheet> {
                 child: Text(
                   caption,
                   style: labelStyle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
                 ),
               ),

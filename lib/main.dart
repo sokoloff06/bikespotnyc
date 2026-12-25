@@ -5,6 +5,9 @@ import 'package:bikespotnyc/core/config/remote_config_service.dart';
 import 'package:bikespotnyc/core/data/secure_spots_repository.dart';
 import 'package:bikespotnyc/core/data/spots_repository.dart';
 import 'package:bikespotnyc/features/att/att_prompt_service.dart';
+import 'package:bikespotnyc/features/crowd_reports/app_check_bootstrap.dart';
+import 'package:bikespotnyc/features/crowd_reports/crowd_report_service.dart';
+import 'package:bikespotnyc/features/crowd_reports/nyc_311_tickets_repository.dart';
 import 'package:bikespotnyc/features/map/parking_map_screen.dart';
 import 'package:bikespotnyc/features/review_prompt/review_prompt_navigation_sink.dart';
 import 'package:bikespotnyc/features/review_prompt/review_prompt_observer.dart';
@@ -59,8 +62,12 @@ Future<void> main() async {
   final destinationSearchService = DestinationSearchService(
     spotsRepository: spotsRepository,
   );
+  final crowdReportService = CrowdReportService(analytics: analyticsService);
+  final nyc311TicketsRepository = Nyc311TicketsRepository();
 
+  unawaited(AppCheckBootstrap.activateSafely());
   unawaited(savedSpotsRepository.load());
+  unawaited(nyc311TicketsRepository.loadCachedTickets());
   unawaited(
     remoteConfigService.initAndFetch().then((_) {
       return analyticsService.syncExperimentUserProperties(
@@ -90,6 +97,10 @@ Future<void> main() async {
         ),
         Provider<DestinationSearchService>.value(
           value: destinationSearchService,
+        ),
+        Provider<CrowdReportService>.value(value: crowdReportService),
+        Provider<Nyc311TicketsRepository>.value(
+          value: nyc311TicketsRepository,
         ),
       ],
       child: const MyApp(),

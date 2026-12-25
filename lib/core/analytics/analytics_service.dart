@@ -189,6 +189,49 @@ class AnalyticsService {
     });
   }
 
+  /// Logs once after a user submits a community bike rack status report.
+  ///
+  /// Uses `'true'` / `'false'` string encoding for GA4 parameter compatibility.
+  Future<void> logSpotReportSubmitted(
+    ParkingSpot spot, {
+    required String status,
+    required bool hasPhoto,
+  }) {
+    return _dispatch('spot_report_submitted', <String, Object>{
+      'borough': spot.borough,
+      'site_id': spot.siteId,
+      'rack_type': spot.rackType.displayName,
+      'status': status,
+      'has_photo': hasPhoto ? 'true' : 'false',
+    });
+  }
+
+  /// Logs once when a user launches or copies an NYC DOT / 311 handoff action.
+  Future<void> logDot311HandoffOpened(
+    ParkingSpot spot, {
+    required String channel,
+    String? issueStatus,
+  }) {
+    return _dispatch('dot_311_handoff_opened', <String, Object>{
+      'borough': spot.borough,
+      'site_id': spot.siteId,
+      'rack_type': spot.rackType.displayName,
+      'channel': channel,
+      'issue_status': issueStatus ?? 'unspecified',
+    });
+  }
+
+  /// Logs once when a user flags a community rack photo for moderation.
+  Future<void> logSpotPhotoFlagged({
+    required String siteId,
+    required String reason,
+  }) {
+    return _dispatch('spot_photo_flagged', <String, Object>{
+      'site_id': siteId,
+      'reason': reason,
+    });
+  }
+
   /// Syncs active Remote Config experiment arms as GA4 user properties so
   /// control vs. treatment cohorts can be compared in GA4 Explorations.
   Future<void> syncExperimentUserProperties({
