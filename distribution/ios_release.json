@@ -1,12 +1,12 @@
 {
   "appId": "6753570808",
-  "versionString": "1.3.0",
+  "versionString": "1.4.0",
   "buildId": "",
-  "buildVersion": "19",
+  "buildVersion": "20",
   "releaseType": "AFTER_APPROVAL",
   "locale": "en-US",
   "storeListingFile": "distribution/store_listing/en-US.json",
   "screenshotsDir": "distribution/screenshots/en-US/ios",
-  "whatsNew": "Thanks for riding with BikeSpot NYC! Here's what's new:\n\n- Real street addresses: tap any pin for a quick map card with the street address, cross-streets, neighborhood, and rack photo without losing your place on the map.\n- Spot street corrals fast: all 837 NYC Bike Corrals stand out in green, with top filters for All, Bike Corrals, or Sidewalk Racks.\n- Smoother day & night rides: calmer map visuals, automatic dark-mode map, and one-thumb zoom & rotation.\n\nSafe rides out there!",
-  "reviewNotes": "No sign-in or account required. Open the interactive NYC map, use the top filter pills (All, Bike Corrals, Sidewalk Racks) or right-side +/- zoom controls, tap any bicycle rack or green corral marker to open its street-address details card and reference photo, and tap Navigate to launch turn-by-turn directions."
+  "whatsNew": "Thanks for riding with BikeSpot NYC! Here's what's new in 1.4.0:\n\n- Secure & covered parking: switch to the new violet filter to find 1,400+ Oonee pods, DOT covered shelters, and indoor bike-friendly garages.\n- Search before you ride: look up any NYC address or paste/share a link from Google or Apple Maps.\n- Street View & Saved Spots: pull up any rack card for 1-tap Street View, and bookmark your favorite spots for quick access.\n\nSafe rides out there!",
+  "reviewNotes": "No sign-in or account required. Open the interactive NYC map to browse 38,000+ DOT racks and corrals. Use the search bar to look up any NYC address or paste a Google/Apple Maps link. Tap the violet Secure & Covered filter pill to browse 1,400+ enclosed Oonee pods, DOT covered shelters, and Local Law 51 indoor garages (with Pods, Garages, and Shelters sub-filters). Tap any marker to open its details card, pull up rack cards for 1-tap Street View, tap the bookmark icon to save a spot to Saved Spots, or tap Navigate to launch turn-by-turn directions."
 }

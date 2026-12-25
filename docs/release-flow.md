@@ -4,11 +4,11 @@ This runbook defines the exact, repeatable release lifecycle for **BikeSpotNYC**
 
 ```mermaid
 flowchart LR
-  S1["1. develop -> master"] --> S2["2. internal track<br/>(Play Internal & TestFlight)"]
-  S2 --> S3["3. store info<br/>(workflow_dispatch prepare_only / internal)"]
-  S3 --> S4["4. testing<br/>(User verification gate)"]
-  S4 --> S5["5. promote via separate CI run<br/>(workflow_dispatch, 0 new commits)"]
-  S5 --> S5B["5b. activate pending<br/>Remote Config experiments"]
+  S1["1. Prep & bump on develop<br/>(refresh assets/spots.geojson)"] --> S2["2. test/* tag or dispatch on develop<br/>(Play Internal + TestFlight + What to Test)"]
+  S2 --> S3["3. Optional full store info prep<br/>(workflow_dispatch prepare_only / internal)"]
+  S3 --> S4["4. Testing<br/>(User verification gate)"]
+  S4 --> S5["5. Merge develop -> master (0 rebuilds)<br/>& workflow_dispatch promote on master"]
+  S5 --> S5B["5b. Activate pending<br/>Remote Config experiments"]
 ```
 
 ---
@@ -71,19 +71,24 @@ Thanks for riding with BikeSpot NYC! Here's what's new:
 Safe rides out there!
 ```
 
+### 2c. Refresh Bundled `assets/spots.geojson` (Every Release)
+- Always ship the freshest NYC DOT bike rack snapshot inside `assets/spots.geojson` (`592z-n7dk.geojson`, compact JSON) so new installs open immediately with up-to-date racks even offline.
+- At runtime, `ParkingMapScreen` checks Firebase Storage `/files/bike_spots.geojson` and `/files/secure_parking.geojson` both on cold start and on warm resume when `>= 6h` have elapsed since the last check.
+
 ### 3. Run Mandatory Quality Checks
 Inside `/tmp/bikespotnyc-wt-release-<X.Y.Z>`:
 ```sh
 /Users/homac/dev/flutter/bin/flutter analyze
 /Users/homac/dev/flutter/bin/flutter test
+python3 scripts/test_store_release_scripts.py
 ```
 Do not proceed until `flutter analyze` reports `No issues found!` and all automated tests pass (`All tests passed!`).
 
 ---
 
-## Stage 1: `develop -> master`
+## Stage 1: Land Prep on `develop` & Trigger Test Tag
 
-Commit explicit file paths only (`git add <file1> <file2> ...`), merge `--no-ff` into `develop`, and promote `origin/develop` (`--no-ff`) into `master` (**production branch is `master`, not `main`**):
+Commit explicit file paths only (`git add <file1> <file2> ...`) and merge `--no-ff` into `develop`. **Do NOT merge to `master` yet** — `master` stays strictly tested-only and no longer auto-triggers uploads:
 
 ```sh
 git -C /tmp/bikespotnyc-wt-release-<X.Y.Z> commit -m "chore(release): prepare vX.Y.Z+N"
@@ -92,10 +97,8 @@ git -C /tmp/bikespotnyc-wt-release-<X.Y.Z> checkout --detach origin/develop
 git -C /tmp/bikespotnyc-wt-release-<X.Y.Z> merge --no-ff release/<X.Y.Z> -m "Merge branch 'release/<X.Y.Z>' into develop"
 git -C /tmp/bikespotnyc-wt-release-<X.Y.Z> push origin HEAD:develop
 
-git -C /tmp/bikespotnyc-wt-release-<X.Y.Z> checkout master
-git -C /tmp/bikespotnyc-wt-release-<X.Y.Z> pull --ff-only origin master
-git -C /tmp/bikespotnyc-wt-release-<X.Y.Z> merge --no-ff origin/develop -m "Merge branch 'develop' into master"
-git -C /tmp/bikespotnyc-wt-release-<X.Y.Z> push origin master
+git -C /tmp/bikespotnyc-wt-release-<X.Y.Z> tag test/X.Y.Z-bN
+git -C /tmp/bikespotnyc-wt-release-<X.Y.Z> push origin test/X.Y.Z-bN
 
 git -C /tmp/bikespotnyc-wt-release-<X.Y.Z> branch -d release/<X.Y.Z>
 git -C /Users/homac/bikespotnyc worktree remove /tmp/bikespotnyc-wt-release-<X.Y.Z>
@@ -103,17 +106,17 @@ git -C /Users/homac/bikespotnyc fetch origin
 git -C /Users/homac/bikespotnyc merge --ff-only origin/develop
 ```
 
-Pushing `master` triggers **only** the binary build workflows (`android_build.yml` and `ios_build.yml`). Production promotion workflows (`play_promote_production.yml` and `ios_appstore_release.yml`) are **`workflow_dispatch`-only** and will **never** run automatically on push.
+Pushing a **`test/*` tag** (or running `workflow_dispatch` on `develop`) triggers `android_build.yml` (Play `internal`) and `ios_build.yml` (TestFlight + automatic `"What to Test"` via `prepare_testflight` job). PRs to `master` run analyze/tests/build only (no upload). Promotion workflows (`play_promote_production.yml` and `ios_appstore_release.yml`) remain **`workflow_dispatch`-only**.
 
 ---
 
-## Stage 2: `internal track` (Play Internal & TestFlight)
+## Stage 2: `internal track` (Play Internal & TestFlight + Auto "What to Test")
 
-Both CI build workflows run in parallel on `master`:
+Both CI build workflows run in parallel from the `test/X.Y.Z-bN` tag (or `workflow_dispatch` on `develop`):
 - **Android ([.github/workflows/android_build.yml](../.github/workflows/android_build.yml), `ubuntu-latest`):**
   - Runs `flutter pub get`, `flutter analyze`, `flutter test`, builds a signed release `.aab`, extracts `releaseName` from `pubspec.yaml`, and uploads to Google Play's **`internal`** track (`status: completed`, `whatsNewDirectory: distribution/whatsnew`).
-- **iOS ([.github/workflows/ios_build.yml](../.github/workflows/ios_build.yml), `macos-15`, Xcode `26.3`):**
-  - Runs `flutter analyze`, `flutter test`, activates `flutterfire_cli`, builds `flutter build ipa --release --no-codesign`, strips unbound `arm64-apple` ad-hoc signatures from embedded `.framework`s via `codesign --remove-signature`, and Cloud-Signs/uploads to **TestFlight** (`ITSAppUsesNonExemptEncryption = false` enables 1-click internal testing).
+- **iOS ([.github/workflows/ios_build.yml](../.github/workflows/ios_build.yml), `macos-15-intel`, Xcode `26.3` + `prepare_testflight` on `ubuntu-latest`):**
+  - Runs `flutter analyze`, `flutter test`, activates `flutterfire_cli`, builds `flutter build ipa --release --no-codesign`, strips unbound `arm64-apple` ad-hoc signatures from embedded `.framework`s via `codesign --remove-signature`, Cloud-Signs/uploads to **TestFlight** (`ITSAppUsesNonExemptEncryption = false`), then runs `prepare_testflight` (`IOS_MODE=prepare_only`, `IOS_SYNC_LISTING=false`, `IOS_SYNC_SCREENSHOTS=false`, `IOS_WAIT_FOR_BUILD_SECONDS=900`) to wait for Apple `VALID` processing and populate TestFlight **"What to Test"** automatically.
 
 ### How to Monitor Stage 2
 1. Wait with a one-shot timer (e.g., `schedule` tool `DurationSeconds: 180`–`300`, never shell `sleep`) and check unauthenticated workflow status:
@@ -149,14 +152,16 @@ Populate or update store/testing metadata **before** user testing without submit
 
 **Stop and notify the user** that Google Play `internal` (`versionCode N`) and TestFlight (`X.Y.Z (N)`) are ready with store info populated.
 
-Do **not** promote to production until the user confirms testing passed and asks to release/promote.
+Do **not** merge to `master` or promote to production until the user confirms testing passed and asks to release/promote.
 
 ---
 
-## Stage 5: `promote` as Separate CI Run (Zero New Commits/Merges)
+## Stage 5: Merge `develop -> master` & `promote` as Separate CI Run (Zero Binary Rebuilds)
+
+First promote the tested `develop` commit to `master` (`--no-ff` merge). Because `android_build.yml` and `ios_build.yml` trigger on `test/*` tags (not `master` pushes), merging to `master` produces **zero duplicate binary rebuilds**.
 
 > **CRITICAL GUARDRAILS:**
-> - **Never** create empty commits, metadata commits, version bumps, or new merges to trigger promotion.
+> - **Never** create empty commits, metadata commits, or version bumps during promotion.
 > - **Never** re-run `android_build.yml` or `ios_build.yml` (never rebuild tested binaries).
 > - Both `play-console` and `app-store-connect` MCP servers are **read-only locally**—store mutations execute via `workflow_dispatch` on `ubuntu-latest` (`~25s`) using repository GitHub Secrets.
 
