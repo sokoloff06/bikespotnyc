@@ -8,6 +8,24 @@
 
 ---
 
+## Current State & Next-Up Handoff Queue
+- **Live Production (`master`):**
+  - Mobile app `v1.3.0+19` (Google Play Production + App Store).
+  - Firebase Remote Config Version `2` live (`review_prompt_variant` `50/50` split; `att_prompt_variant` `100%` `after_location` for testing & App Review).
+  - Companion backend `sokoloff06/bikespotnyc-cloud` (`main`, see `/Users/homac/bikespotnyc-cloud/AGENTS.md`) live with Python 3.13 GeoJSON Cloud Functions (`46,182` live spots), synced `storage.rules`, and Firebase Hosting on `bikespot.visokolov.com` (`AASA`, `assetlinks.json`, fallback page; no Firestore database provisioned).
+- **Implemented on `develop` (Wave 3 — Unreleased, Target `v1.4.0`):**
+  - `DEV-P2-1` (pull-up Street View), `DEV-P2-3` (Destination Search + cross-app share/paste), `DEV-P2-4` Phase 1 (Saved Spots), and `ios-att-remote-config` (iOS ATT + `AdSupport` + `RemoteConfigService` + GA4 cohort user properties). `114/114` automated tests passing.
+- **Pre-`v1.4.0` Release Gates (when shipping `develop -> master`):**
+  1. Refresh bundled `assets/spots.geojson` from live Cloud Storage `/files/bike_spots.geojson` (`46,182` live spots vs. bundled `36,812`) and refresh `distribution/screenshots/en-US/` + `distribution/store_listing/en-US.json` for Wave 3 UI changes.
+  2. Update App Store Connect **App Privacy** (`Device ID`, `Advertising Data`, `Product Interaction` -> **Used for Tracking**) before iOS submission (Guideline `5.1.2`).
+  3. Follow the 5-stage release flow ([docs/release-flow.md](./release-flow.md) + `bikespot-release` skill), activating the `att_prompt_variant` 3-arm Remote Config experiment at Stage 5b once iOS `v1.4.0` reaches `READY_FOR_SALE`.
+- **Spec-Ready Next Implementation Tracks (confirm user priority before starting):**
+  1. **`P2.10` (`DEV-P2-9`) — Simple Native Deep Linking** ([native-deep-linking.md](./specs/native-deep-linking.md)): Backend Firebase Hosting (`bikespot.visokolov.com`) is already deployed; mobile client implementation (`DeepLinkRouter`, `SceneDelegate`, `MainActivity`, `Share Spot`, cold-start queue) is `Ready for Dev`.
+  2. **`P2.6` (`DEV-P2-5`) — Secure & Covered Parking Layer** ([secure-parking-layer.md](./specs/secure-parking-layer.md)): Backend repo (`bikespotnyc-cloud`) is aligned and documented; ready for scheduled `/files/secure_parking.geojson` ETL + `storage.rules` entry + Flutter overlay.
+  3. **`P2.9` (`DEV-P2-8` / `MKT-P2-2`) — AppsFlyer OneLink & SKAN Migration** ([appsflyer-attribution.md](./specs/appsflyer-attribution.md)): Sequenced after `P2.10` router coexistence and Wave 3 ATT foundation.
+
+---
+
 ## Baseline Metrics Snapshot
 *Refreshed `2026-12-16` by `growth-analyst` across GA4 (`2025-10-02`–`2026-12-15`), Google Ads (`2025-10-01`–`2026-12-16`), Google Play Console, App Store Connect, and Crashlytics. Full tables in [.agents/skills/bikespot-growth/references/baseline-snapshot.md](../.agents/skills/bikespot-growth/references/baseline-snapshot.md).*
 
@@ -99,6 +117,6 @@
 | [destination-search.md](./specs/destination-search.md) | Implemented on `develop` (Wave 3 `DEV-P2-3`) | `develop` | Mapbox Geocoding v5 + offline `assets/spots.geojson` search index + 1-tap Paste parser + Android Share Sheet / `geo:` / `bikespotnyc://` intents |
 | [saved-spots.md](./specs/saved-spots.md) | Implemented on `develop` (Wave 3 `DEV-P2-4` Phase 1) | `develop` | Local `SharedPreferences` bookmarks, amber map ring highlight, `SavedSpotsSheet` with live distance & quick actions |
 | [ios-att-remote-config.md](./specs/ios-att-remote-config.md) | Implemented on `develop` (Wave 3 — `100%` `after_location` live for testing; `[PENDING PROD EXPERIMENT v1.4.0]`) | `develop` | First-party Swift `ATTrackingManager` + `AdSupport`; `att_prompt_variant` live at `100%` `after_location` for testing/App Review; activate 3-arm split at Stage 5b once iOS `1.4.0` is `READY_FOR_SALE` |
-| [secure-parking-layer.md](./specs/secure-parking-layer.md) | Spec Ready (`DEV-P2-5` / `P2.6` — Backend `sokoloff06/bikespotnyc-cloud` confirmed) | — | Backend confirmed at `sokoloff06/bikespotnyc-cloud`; covers DOT/JCDecaux shelters, DCWP § 20-327.1 garages, Oonee pods, Tranzito 500-hub rollout |
+| [secure-parking-layer.md](./specs/secure-parking-layer.md) | Spec Ready (`DEV-P2-5` / `P2.6` — Backend `sokoloff06/bikespotnyc-cloud` ready) | — | `bikespotnyc-cloud` aligned on `develop`/`main` with synced `storage.rules` and `AGENTS.md`; covers DOT/JCDecaux shelters, DCWP § 20-327.1 garages, Oonee pods, Tranzito 500-hub rollout |
 | [native-deep-linking.md](./specs/native-deep-linking.md) | Spec Ready (`P2.10` / `DEV-P2-9` — Hosting Live) | — | `bikespot.visokolov.com` (secondary: `bikespot-nyc.web.app`) AASA/assetlinks deployed on Firebase Hosting + Cloudflare DNS-only; iOS `SceneDelegate` + cold-start queue fix, `Share Spot`, and shared `DeepLinkRouter` coexistence with `P2.9` |
 | [appsflyer-attribution.md](./specs/appsflyer-attribution.md) | Spec Ready (`P2.9`) | — | Sequenced after `DEV-P0-1..2` & `MKT-P0-3`: AppsFlyer v7 pure-SPM + `DEV-P0-1`/`ATT` already prepared in Wave 3, planned SKAN transfer & Secondary-only Google Ads attribution |

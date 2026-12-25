@@ -2,7 +2,7 @@
 
 - **Slug:** `ios-att-remote-config`
 - **Owner / Strategist:** `product-strategist` & `growth-analyst`
-- **Status:** `In Progress` *(Wave 3)*
+- **Status:** `Implemented on develop (Wave 3 — 100% after_location live for testing; [PENDING PROD EXPERIMENT v1.4.0])` *(merged in `b735c31` / `ba3aa8d`)*
 - **Target Module(s):** `lib/core/config/remote_config_service.dart`, `lib/features/att/att_prompt_service.dart`, `lib/features/review_prompt/review_prompt_observer.dart`, `ios/Runner/AppDelegate.swift`, `ios/Runner/Info.plist`, `remoteconfig.template.json`
 
 ---
@@ -58,7 +58,7 @@
 ---
 
 ## 5. Verification Plan
-- [ ] Unit tests verify all 3 arms, Android no-op, already-determined skip, once-only persistence, and resume mutual exclusion with `ReviewPromptDialog`.
-- [ ] Ad-hoc signed `flutter build ios --simulator --debug` links `ODCConversionManager`, `ATTrackingManager`, and `ASIdentifierManager` cleanly (`nm` / `otool -L`).
-- [ ] User approves `remoteconfig.template.json` before `firebase deploy --only remoteconfig`.
+- [x] Unit tests verify all 3 arms, Android no-op, already-determined skip, once-only persistence, and resume mutual exclusion with `ReviewPromptDialog`.
+- [x] Ad-hoc signed `flutter build ios --simulator --debug` links `ODCConversionManager`, `ATTrackingManager`, and `ASIdentifierManager` cleanly (`nm` / `otool -L`).
+- [x] User approves `remoteconfig.template.json` before `firebase deploy --only remoteconfig`. *(Deployed live at Version `2` with `att_prompt_variant = 100% 'after_location'`.)*
 - [ ] App Store Connect **App Privacy** `"Used for Tracking"` declared prior to production submission.

@@ -85,7 +85,7 @@ Allowed `security_tier` values:
 ---
 
 ## 7. Next Steps & Verification Plan
-1. Confirm backend repo decision: **Option A** (connect existing `/files/bike_spots.geojson` updater repo) vs. **Option B** (add weekly GitHub Actions ETL in this repo).
-2. Verify exact live Socrata 4x4 dataset ID for NYC DOT `Bicycle Parking Shelters` and test `w7w3-xahh.json` garage count + geocoding coverage.
+1. ~~Confirm backend repo decision~~ — **Done:** `sokoloff06/bikespotnyc-cloud` is cloned at `/Users/homac/bikespotnyc-cloud`, aligned on `develop`/`main`, `storage.rules` synced with production, and documented in `bikespotnyc-cloud/AGENTS.md`.
+2. Verify exact live Socrata 4x4 dataset ID for NYC DOT `Bicycle Parking Shelters`, test `w7w3-xahh.json` garage count + geocoding coverage, implement the `bikespotnyc-cloud` scheduled ETL for `/files/secure_parking.geojson`, and add its public read rule to `bikespotnyc-cloud/storage.rules`.
 3. Implement `SecureSpot`, `SecureSpotsRepository`, `assets/secure_spots.geojson`, map layer, and unit/WCAG tests.
 4. Optional Phase 2 (`P2.8`): Add Firestore + App Check (`firestore-rules-author`) for crowd-reported garage bike acceptance (`"Accepted my bike"` / `"Refused e-bike"`).
