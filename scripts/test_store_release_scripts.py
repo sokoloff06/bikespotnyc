@@ -130,7 +130,14 @@ class StoreAssetsContractTest(unittest.TestCase):
 
     def test_release_screenshots_exist_and_are_opaque_rgb_with_exact_dimensions(self) -> None:
         shots_root = REPO_ROOT / "distribution" / "screenshots" / "en-US"
-        expected_names = [
+        android_expected_names = [
+            "01_nyc_overview.png",
+            "02_street_spot_details.png",
+            "03_bike_corrals_filter.png",
+            "04_dark_mode_night_ride.png",
+            "05_sheltered_secure_parking.png",
+        ]
+        ios_expected_names = [
             "01_nyc_overview.png",
             "02_street_spot_details.png",
             "03_bike_corrals_filter.png",
@@ -138,7 +145,7 @@ class StoreAssetsContractTest(unittest.TestCase):
         ]
 
         android_dir = shots_root / "android"
-        self.assertEqual([p.name for p in sorted(android_dir.glob("*.png"))], expected_names)
+        self.assertEqual([p.name for p in sorted(android_dir.glob("*.png"))], android_expected_names)
         for p in sorted(android_dir.glob("*.png")):
             raw, sha = play_mod.validate_play_png(p)
             self.assertEqual(len(sha), 64)
@@ -146,7 +153,7 @@ class StoreAssetsContractTest(unittest.TestCase):
             self.assertEqual((w, h), (1080, 1920))
 
         iphone_dir = shots_root / "ios" / "iphone_67"
-        self.assertEqual([p.name for p in sorted(iphone_dir.glob("*.png"))], expected_names)
+        self.assertEqual([p.name for p in sorted(iphone_dir.glob("*.png"))], ios_expected_names)
         for p in sorted(iphone_dir.glob("*.png")):
             raw, md5_hex = ios_mod.validate_ios_png(
                 p, "APP_IPHONE_67", {(1260, 2736), (1290, 2796)}
@@ -156,7 +163,7 @@ class StoreAssetsContractTest(unittest.TestCase):
             self.assertEqual((w, h), (1260, 2736))
 
         ipad_dir = shots_root / "ios" / "ipad_pro_129"
-        self.assertEqual([p.name for p in sorted(ipad_dir.glob("*.png"))], expected_names)
+        self.assertEqual([p.name for p in sorted(ipad_dir.glob("*.png"))], ios_expected_names)
         for p in sorted(ipad_dir.glob("*.png")):
             raw, md5_hex = ios_mod.validate_ios_png(
                 p, "APP_IPAD_PRO_3GEN_129", {(2064, 2752), (2048, 2732)}
