@@ -1,4 +1,5 @@
 import 'package:bikespotnyc/core/models/parking_spot.dart';
+import 'package:bikespotnyc/core/models/secure_spot.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/foundation.dart';
 
@@ -162,6 +163,29 @@ class AnalyticsService {
       'variant': variant,
       'trigger': trigger,
       'status': status,
+    });
+  }
+
+  /// Logs once when the user toggles the Secure & Covered parking overlay or
+  /// switches its tier filter.
+  ///
+  /// Uses `'true'` / `'false'` string encoding for GA4 parameter compatibility.
+  Future<void> logSecureLayerToggled({
+    required bool enabled,
+    required String tierFilter,
+  }) {
+    return _dispatch('secure_layer_toggled', <String, Object>{
+      'enabled': enabled ? 'true' : 'false',
+      'tier_filter': tierFilter,
+    });
+  }
+
+  /// Logs once when the user taps a secure parking provider booking/info link.
+  Future<void> logSecureHubBookingOpened(SecureSpot spot) {
+    return _dispatch('secure_hub_booking_opened', <String, Object>{
+      'secure_id': spot.secureId,
+      'operator': spot.operator,
+      'security_tier': spot.securityTier.wireValue,
     });
   }
 

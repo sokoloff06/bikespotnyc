@@ -2,14 +2,19 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bikespotnyc/core/analytics/analytics_service.dart';
+import 'package:bikespotnyc/core/data/secure_spots_repository.dart';
 import 'package:bikespotnyc/core/data/spots_repository.dart';
 import 'package:bikespotnyc/core/models/parking_spot.dart';
 import 'package:bikespotnyc/core/models/rack_type.dart';
+import 'package:bikespotnyc/core/models/secure_spot.dart';
+import 'package:bikespotnyc/core/models/spot_filter.dart';
 import 'package:bikespotnyc/features/map/parking_map_screen.dart';
 import 'package:bikespotnyc/features/map/widgets/adaptive_fab.dart';
 import 'package:bikespotnyc/features/map/widgets/map_zoom_controls.dart';
 import 'package:bikespotnyc/features/map/widgets/spot_filter_bar.dart';
 import 'package:bikespotnyc/features/search/widgets/map_search_bar.dart';
+import 'package:bikespotnyc/features/secure_parking/widgets/secure_spot_details_sheet.dart';
+import 'package:bikespotnyc/features/secure_parking/widgets/secure_tier_filter_bar.dart';
 import 'package:bikespotnyc/features/spot_details/widgets/spot_details_sheet.dart';
 import 'package:bikespotnyc/main.dart';
 // ignore: deprecated_member_use
@@ -70,6 +75,7 @@ void main() {
   late _RecordingAnalyticsSink analyticsSink;
   late AnalyticsService analyticsService;
   late SpotsRepository spotsRepository;
+  late SecureSpotsRepository secureSpotsRepository;
 
   setUp(() async {
     tempRoot = await Directory.systemTemp.createTemp('map_screen_a11y_test_');
@@ -86,10 +92,21 @@ void main() {
       remoteDataSource: _FakeRemoteSpotsDataSource(),
       databaseDeleter: (_) async {},
     );
+    secureSpotsRepository = SecureSpotsRepository(
+      supportDirProvider: () async => supportDir,
+      assetLoader: (_) async => ByteData.sublistView(
+        Uint8List.fromList(
+          utf8.encode('{"type":"FeatureCollection","features":[]}'),
+        ),
+      ),
+      prefsProvider: SharedPreferences.getInstance,
+      remoteDataSource: _FakeRemoteSpotsDataSource(),
+    );
   });
 
   tearDown(() async {
     spotsRepository.dispose();
+    secureSpotsRepository.dispose();
     if (await tempRoot.exists()) {
       await tempRoot.delete(recursive: true);
     }
@@ -100,18 +117,25 @@ void main() {
     Brightness brightness = Brightness.light,
     TextScaler textScaler = TextScaler.noScaling,
     EdgeInsets padding = EdgeInsets.zero,
+    SpotFilter initialFilter = SpotFilter.all,
     ParkingSpot? initialSelectedSpot,
+    SecureSpot? initialSelectedSecureSpot,
     void Function(ValueSetter<ParkingSpot>)? onSpotSelectorReady,
+    void Function(ValueSetter<SecureSpot>)? onSecureSpotSelectorReady,
     List<NavigatorObserver> navigatorObservers = const <NavigatorObserver>[],
   }) {
     final screen = ParkingMapScreen(
       spotsRepository: spotsRepository,
+      secureSpotsRepository: secureSpotsRepository,
       analyticsService: analyticsService,
       mapWidgetBuilder: (_) => const SizedBox.expand(),
       initialLoading: initialLoading,
       skipPlatformInit: true,
+      initialFilter: initialFilter,
       initialSelectedSpot: initialSelectedSpot,
+      initialSelectedSecureSpot: initialSelectedSecureSpot,
       onSpotSelectorReady: onSpotSelectorReady,
+      onSecureSpotSelectorReady: onSecureSpotSelectorReady,
     );
 
     if (defaultTargetPlatform == TargetPlatform.iOS) {
@@ -212,7 +236,7 @@ void main() {
           );
 
           final visitedLabels = <String>[];
-          for (var i = 0; i < 8; i++) {
+          for (var i = 0; i < 9; i++) {
             await tester.sendKeyEvent(LogicalKeyboardKey.tab);
             await tester.pump();
             final focusedContext = FocusManager.instance.primaryFocus?.context;
@@ -234,8 +258,8 @@ void main() {
                   ?.child;
               expect(textWidget, isNotNull);
               visitedLabels.add('filter:$i');
-              if (i == 3) {
-                // Activate second pill ("Bike Corrals") via Space key.
+              if (i == 4) {
+                // Activate third pill ("Bike Corrals") via Space key.
                 await tester.sendKeyEvent(LogicalKeyboardKey.space);
                 await tester.pumpAndSettle();
               }
@@ -259,9 +283,10 @@ void main() {
             'filter:2',
             'filter:3',
             'filter:4',
-            'zoom:5',
+            'filter:5',
             'zoom:6',
-            'fab:7',
+            'zoom:7',
+            'fab:8',
           ]);
 
           expect(analyticsSink.events, hasLength(1));
@@ -302,7 +327,7 @@ void main() {
           await tester.pumpAndSettle();
 
           final visitedGroups = <String>[];
-          for (var i = 0; i < 8; i++) {
+          for (var i = 0; i < 9; i++) {
             await tester.sendKeyEvent(LogicalKeyboardKey.tab);
             await tester.pump();
             final focusedContext = FocusManager.instance.primaryFocus?.context;
@@ -320,7 +345,7 @@ void main() {
                     .findAncestorWidgetOfExactType<SpotFilterBar>() !=
                 null) {
               visitedGroups.add('filter');
-              if (i == 3) {
+              if (i == 4) {
                 await tester.sendKeyEvent(LogicalKeyboardKey.enter);
                 await tester.pumpAndSettle();
               }
@@ -340,6 +365,7 @@ void main() {
           expect(visitedGroups, <String>[
             'search',
             'saved',
+            'filter',
             'filter',
             'filter',
             'filter',
@@ -622,6 +648,81 @@ void main() {
             debugDefaultTargetPlatformOverride = null;
             semanticsHandle.dispose();
           }
+        }
+      },
+    );
+
+    testWidgets(
+      'Secure & Covered filter shows SecureTierFilterBar, emits secure_layer_toggled, and opens SecureSpotDetailsSheet inline without overlap at 2.0x text scale',
+      (WidgetTester tester) async {
+        const secureSpot = SecureSpot(
+          secureId: 'oonee-atlantic-terminal',
+          name: 'Oonee Pod — Atlantic Terminal',
+          operator: 'Oonee',
+          securityTier: SecurityTier.enclosedPod,
+          latitude: 40.6844,
+          longitude: -73.9776,
+          address: '625 Atlantic Ave, Brooklyn, NY 11217',
+          borough: 'Brooklyn',
+          capacity: 20,
+          ebikeAllowed: true,
+          bookingUrl: 'https://www.oonee.us',
+        );
+
+        final semanticsHandle = tester.ensureSemantics();
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        tester.view.physicalSize = const Size(320, 480);
+        tester.view.devicePixelRatio = 1.0;
+        try {
+          final pushedRoutes = <Route<dynamic>>[];
+          final observer = _RecordingNavigatorObserver(pushedRoutes);
+          late ValueSetter<SecureSpot> selectSecureSpot;
+
+          await tester.pumpWidget(
+            buildScreen(
+              initialLoading: false,
+              textScaler: const TextScaler.linear(2.0),
+              onSecureSpotSelectorReady: (fn) => selectSecureSpot = fn,
+              navigatorObservers: <NavigatorObserver>[observer],
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.byType(SecureTierFilterBar), findsNothing);
+          await tester.ensureVisible(find.text('Secure & Covered'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Secure & Covered'));
+          await tester.pumpAndSettle();
+
+          expect(find.byType(SecureTierFilterBar), findsOneWidget);
+          expect(
+            analyticsSink.events.where((e) => e.$1 == 'secure_layer_toggled'),
+            hasLength(1),
+          );
+          expect(
+            analyticsSink.events
+                .firstWhere((e) => e.$1 == 'secure_layer_toggled')
+                .$2,
+            <String, Object>{'enabled': 'true', 'tier_filter': 'all'},
+          );
+
+          selectSecureSpot(secureSpot);
+          await tester.pumpAndSettle();
+          expect(find.byType(SecureSpotDetailsSheet), findsOneWidget);
+          expect(pushedRoutes.whereType<PopupRoute<dynamic>>(), isEmpty);
+          expect(tester.takeException(), isNull);
+
+          final tierRect = tester.getRect(find.byType(SecureTierFilterBar));
+          final sheetRect = tester.getRect(find.byType(SecureSpotDetailsSheet));
+          expect(tierRect.overlaps(sheetRect), isFalse);
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(find.byType(SecureSpotDetailsSheet), findsNothing);
+        } finally {
+          tester.view.reset();
+          debugDefaultTargetPlatformOverride = null;
+          semanticsHandle.dispose();
         }
       },
     );

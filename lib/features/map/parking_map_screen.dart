@@ -4,8 +4,10 @@ import 'dart:math' as math;
 
 import 'package:bikespotnyc/core/analytics/analytics_service.dart';
 import 'package:bikespotnyc/core/data/local_geojson_server.dart';
+import 'package:bikespotnyc/core/data/secure_spots_repository.dart';
 import 'package:bikespotnyc/core/data/spots_repository.dart';
 import 'package:bikespotnyc/core/models/parking_spot.dart';
+import 'package:bikespotnyc/core/models/secure_spot.dart';
 import 'package:bikespotnyc/core/models/spot_filter.dart';
 import 'package:bikespotnyc/features/att/att_prompt_service.dart';
 import 'package:bikespotnyc/features/map/widgets/adaptive_fab.dart';
@@ -19,6 +21,9 @@ import 'package:bikespotnyc/features/search/destination_search_service.dart';
 import 'package:bikespotnyc/features/search/incoming_destination_bridge.dart';
 import 'package:bikespotnyc/features/search/widgets/destination_search_sheet.dart';
 import 'package:bikespotnyc/features/search/widgets/map_search_bar.dart';
+import 'package:bikespotnyc/features/secure_parking/secure_booking_launcher.dart';
+import 'package:bikespotnyc/features/secure_parking/widgets/secure_spot_details_sheet.dart';
+import 'package:bikespotnyc/features/secure_parking/widgets/secure_tier_filter_bar.dart';
 import 'package:bikespotnyc/features/spot_details/spot_directions_launcher.dart';
 import 'package:bikespotnyc/features/spot_details/street_view_launcher.dart';
 import 'package:bikespotnyc/features/spot_details/widgets/spot_details_sheet.dart';
@@ -55,6 +60,31 @@ class ParkingMapScreen extends StatefulWidget {
   /// Calm sage-emerald fill for unclustered Bike Corral pins.
   static const Color singleCorralColor = MapOverlayStyle.corralGreen;
 
+  /// High-contrast violet fill for enclosed secure bike pod pins.
+  static const Color securePodColor = MapOverlayStyle.securePodColor;
+
+  /// High-contrast violet fill for covered DOT shelter pins.
+  static const Color secureShelterColor = MapOverlayStyle.secureShelterColor;
+
+  /// Deep violet fill for staffed Local Law 51 garage pins.
+  static const Color secureGarageColor = MapOverlayStyle.secureGarageColor;
+
+  /// Soft lavender cluster fill (`< 20` secure spots).
+  static const Color secureClusterSmallColor =
+      MapOverlayStyle.secureClusterSmallColor;
+
+  /// Medium lavender cluster fill (`20 - 99` secure spots).
+  static const Color secureClusterMediumColor =
+      MapOverlayStyle.secureClusterMediumColor;
+
+  /// Large violet-mist cluster fill (`100+` secure spots).
+  static const Color secureClusterLargeColor =
+      MapOverlayStyle.secureClusterLargeColor;
+
+  /// Deep indigo ink applied to secure cluster count labels (`>= 8.5:1`).
+  static const Color secureClusterCountTextColor =
+      MapOverlayStyle.secureClusterCountTextColor;
+
   /// Resolves the Mapbox style URI for the given platform [brightness].
   static String styleUriForBrightness(Brightness brightness) {
     return brightness == Brightness.dark
@@ -64,6 +94,9 @@ class ParkingMapScreen extends StatefulWidget {
 
   /// Optional repository override for dependency injection and testing.
   final SpotsRepository? spotsRepository;
+
+  /// Optional secure spots repository override for dependency injection and testing.
+  final SecureSpotsRepository? secureSpotsRepository;
 
   /// Optional analytics override for dependency injection and testing.
   final AnalyticsService? analyticsService;
@@ -90,9 +123,22 @@ class ParkingMapScreen extends StatefulWidget {
   @visibleForTesting
   final ParkingSpot? initialSelectedSpot;
 
+  /// Optional pre-selected secure parking spot for widget testing.
+  @visibleForTesting
+  final SecureSpot? initialSelectedSecureSpot;
+
+  /// Optional initial active filter for widget testing.
+  @visibleForTesting
+  final SpotFilter initialFilter;
+
   /// Optional hook exposing the spot-selection callback for widget testing.
   @visibleForTesting
   final void Function(ValueSetter<ParkingSpot> selectSpot)? onSpotSelectorReady;
+
+  /// Optional hook exposing the secure-spot selection callback for widget testing.
+  @visibleForTesting
+  final void Function(ValueSetter<SecureSpot> selectSecureSpot)?
+  onSecureSpotSelectorReady;
 
   /// Optional hook exposing the created [mapbox.MapboxMap] for driver tooling.
   @visibleForTesting
@@ -106,6 +152,7 @@ class ParkingMapScreen extends StatefulWidget {
   const ParkingMapScreen({
     super.key,
     this.spotsRepository,
+    this.secureSpotsRepository,
     this.analyticsService,
     this.attPromptService,
     this.savedSpotsRepository,
@@ -114,7 +161,10 @@ class ParkingMapScreen extends StatefulWidget {
     this.initialLoading = true,
     this.skipPlatformInit = false,
     this.initialSelectedSpot,
+    this.initialSelectedSecureSpot,
+    this.initialFilter = SpotFilter.all,
     this.onSpotSelectorReady,
+    this.onSecureSpotSelectorReady,
     this.onMapReady,
     this.androidTextureView = false,
   });
@@ -128,12 +178,19 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   static const String _spotsClusterLayerId = 'spots-cluster';
   static const String _spotsCountLayerId = 'spots-count';
   static const String _spotsSinglesLayerId = 'spots-singles';
+  static const String _secureSpotsSourceId = 'secure-spots';
+  static const String _secureSpotsClusterLayerId = 'secure-spots-cluster';
+  static const String _secureSpotsCountLayerId = 'secure-spots-count';
+  static const String _secureSpotsSinglesLayerId = 'secure-spots-singles';
   static const String _savedSpotsSourceId = 'saved-spots';
   static const String _savedSpotsRingLayerId = 'saved-spots-ring';
   static const String _destinationSourceId = 'destination-pin';
   static const String _destinationPinLayerId = 'destination-pin-layer';
   static const String _clusterTapInteractionId = 'spots-cluster-tap';
   static const String _singleSpotTapInteractionId = 'single-spot-tap';
+  static const String _secureClusterTapInteractionId =
+      'secure-spots-cluster-tap';
+  static const String _secureSingleTapInteractionId = 'secure-single-spot-tap';
   static const double _minZoom = 0.0;
   static const double _maxZoom = 22.0;
   static const Color _savedRingColor = Color(0xFFD97706);
@@ -159,6 +216,8 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   final mapbox.Position _nycCenter = mapbox.Position(-74.0060, 40.7128);
   final LocalGeoJsonServer _localGeoJsonServer = LocalGeoJsonServer();
   late final SpotsRepository _spotsRepository;
+  late final SecureSpotsRepository _secureSpotsRepository;
+  late final bool _ownsSecureSpotsRepository;
   late final AnalyticsService _analyticsService;
   AttPromptService? _attPromptService;
   late final SavedSpotsRepository _savedSpotsRepository;
@@ -172,11 +231,14 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   String? _statusMessage;
   Timer? _statusBannerTimer;
   SpotFilter _activeFilter = SpotFilter.all;
+  SecurityTier? _activeSecureTier;
   ParkingSpot? _selectedSpot;
+  SecureSpot? _selectedSecureSpot;
   DestinationResult? _activeDestination;
   double _detailsSheetHeight = 0.0;
   double _topOverlayHeight = 0.0;
   int _filterRequestToken = 0;
+  int _secureFilterRequestToken = 0;
   double? _lastCompassMarginTop;
   String? _initialStyleUri;
   String? _activeStyleUri;
@@ -186,14 +248,23 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   late bool _isLoading;
   StreamSubscription<Position>? _positionStreamSubscription;
   StreamSubscription<String>? _spotsUpdatedSubscription;
+  StreamSubscription<String>? _secureSpotsUpdatedSubscription;
+
+  bool get _hasSelectedSheet =>
+      _selectedSpot != null || _selectedSecureSpot != null;
 
   @override
   void initState() {
     super.initState();
     _isLoading = widget.initialLoading;
+    _activeFilter = widget.initialFilter;
     _selectedSpot = widget.initialSelectedSpot;
+    _selectedSecureSpot = widget.initialSelectedSecureSpot;
     _spotsRepository =
         widget.spotsRepository ?? context.read<SpotsRepository>();
+    final (secureRepo, ownsSecureRepo) = _resolveSecureSpotsRepository();
+    _secureSpotsRepository = secureRepo;
+    _ownsSecureSpotsRepository = ownsSecureRepo;
     _analyticsService =
         widget.analyticsService ?? context.read<AnalyticsService>();
     _attPromptService = _resolveAttPromptService();
@@ -204,6 +275,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     unawaited(_savedSpotsRepository.load());
     _destinationSearchService = _resolveDestinationSearchService();
     widget.onSpotSelectorReady?.call(_selectSpot);
+    widget.onSecureSpotSelectorReady?.call(_selectSecureSpot);
     if (!widget.skipPlatformInit) {
       const accessToken = String.fromEnvironment('MAPBOX_ACCESS_TOKEN');
       mapbox.MapboxOptions.setAccessToken(accessToken);
@@ -222,6 +294,17 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
       return context.read<AttPromptService>();
     } on ProviderNotFoundException {
       return null;
+    }
+  }
+
+  (SecureSpotsRepository, bool) _resolveSecureSpotsRepository() {
+    if (widget.secureSpotsRepository != null) {
+      return (widget.secureSpotsRepository!, false);
+    }
+    try {
+      return (context.read<SecureSpotsRepository>(), false);
+    } on ProviderNotFoundException {
+      return (SecureSpotsRepository(), true);
     }
   }
 
@@ -279,11 +362,15 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     _statusBannerTimer?.cancel();
     _statusBannerTimer = null;
     _spotsUpdatedSubscription?.cancel();
+    _secureSpotsUpdatedSubscription?.cancel();
     _positionStreamSubscription?.cancel();
     _incomingDestinationBridge?.dispose();
     _savedSpotsRepository.removeListener(_onSavedSpotsChanged);
     if (_ownsSavedSpotsRepository) {
       _savedSpotsRepository.dispose();
+    }
+    if (_ownsSecureSpotsRepository) {
+      _secureSpotsRepository.dispose();
     }
     _mapFocusScopeNode.dispose();
     unawaited(_localGeoJsonServer.dispose());
@@ -426,9 +513,23 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     unawaited(_attPromptService?.onSpotSelected());
     if (!mounted) return;
     setState(() {
+      _selectedSecureSpot = null;
       _selectedSpot = spot;
     });
     unawaited(_updateSelectedSpotHighlight(spot.siteId));
+    unawaited(_updateSelectedSecureSpotHighlight(null));
+  }
+
+  void _selectSecureSpot(SecureSpot spot) {
+    unawaited(_analyticsService.logParkingDetailsViewed(spot.toParkingSpot()));
+    unawaited(_attPromptService?.onSpotSelected());
+    if (!mounted) return;
+    setState(() {
+      _selectedSpot = null;
+      _selectedSecureSpot = spot;
+    });
+    unawaited(_updateSelectedSpotHighlight(null));
+    unawaited(_updateSelectedSecureSpotHighlight(spot.secureId));
   }
 
   Future<void> _toggleSavedSpot(ParkingSpot spot) async {
@@ -471,9 +572,11 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     setState(() {
       _activeDestination = destination;
       _selectedSpot = null;
+      _selectedSecureSpot = null;
       _detailsSheetHeight = 0.0;
     });
     unawaited(_updateSelectedSpotHighlight(null));
+    unawaited(_updateSelectedSecureSpotHighlight(null));
     unawaited(_syncDestinationLayer());
     final map = _mapboxMap;
     if (map != null) {
@@ -523,21 +626,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
         userLatitude: _currentPosition?.latitude,
         userLongitude: _currentPosition?.longitude,
         onSpotSelected: (spot) {
-          _selectSpot(spot);
-          final map = _mapboxMap;
-          if (map != null) {
-            unawaited(
-              map.flyTo(
-                mapbox.CameraOptions(
-                  center: mapbox.Point(
-                    coordinates: mapbox.Position(spot.longitude, spot.latitude),
-                  ),
-                  zoom: 17.5,
-                ),
-                mapbox.MapAnimationOptions(duration: 450),
-              ),
-            );
-          }
+          unawaited(_openSavedSpotFromSheet(spot));
         },
         onNavigatePressed: (spot) => SpotDirectionsLauncher.launchDirections(
           context,
@@ -548,6 +637,41 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
         onRemovePressed: (spot) => unawaited(_toggleSavedSpot(spot)),
       ),
     );
+  }
+
+  Future<void> _openSavedSpotFromSheet(ParkingSpot spot) async {
+    SecureSpot? secureMatch;
+    try {
+      secureMatch = await _secureSpotsRepository.findById(spot.siteId);
+    } catch (_) {
+      secureMatch = null;
+    }
+    if (!mounted) return;
+    if (secureMatch != null) {
+      if (!_activeFilter.isSecureOverlay) {
+        await _onFilterSelected(SpotFilter.secureOnly);
+      }
+      _selectSecureSpot(secureMatch);
+    } else {
+      if (_activeFilter.isSecureOverlay) {
+        await _onFilterSelected(SpotFilter.all);
+      }
+      _selectSpot(spot);
+    }
+    final map = _mapboxMap;
+    if (map != null) {
+      unawaited(
+        map.flyTo(
+          mapbox.CameraOptions(
+            center: mapbox.Point(
+              coordinates: mapbox.Position(spot.longitude, spot.latitude),
+            ),
+            zoom: 17.5,
+          ),
+          mapbox.MapAnimationOptions(duration: 450),
+        ),
+      );
+    }
   }
 
   String _emptyGeoJson() =>
@@ -604,17 +728,83 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   }
 
   void _dismissSelectedSpot() {
-    if (_selectedSpot == null || !mounted) return;
+    if (!_hasSelectedSheet || !mounted) return;
     setState(() {
       _selectedSpot = null;
+      _selectedSecureSpot = null;
       _detailsSheetHeight = 0.0;
     });
     unawaited(_updateSelectedSpotHighlight(null));
+    unawaited(_updateSelectedSecureSpotHighlight(null));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _mapFocusScopeNode.canRequestFocus) {
         _mapFocusScopeNode.requestFocus();
       }
     });
+  }
+
+  Future<void> _updateSelectedSecureSpotHighlight(
+    String? selectedSecureId,
+  ) async {
+    final map = _mapboxMap;
+    if (!mounted || map == null) return;
+    try {
+      final exists = await map.styleLayerExists(_secureSpotsSinglesLayerId);
+      if (!mounted || !exists || _mapboxMap == null) return;
+      await map.setStyleLayerProperty(
+        _secureSpotsSinglesLayerId,
+        'circle-radius',
+        _secureSinglesRadiusExpression(selectedSecureId),
+      );
+      await map.setStyleLayerProperty(
+        _secureSpotsSinglesLayerId,
+        'circle-stroke-width',
+        _secureSinglesStrokeWidthProperty(selectedSecureId),
+      );
+    } catch (error) {
+      debugPrint('Error highlighting selected secure spot: $error');
+    }
+  }
+
+  List<Object> _secureSinglesRadiusExpression(String? selectedSecureId) {
+    final baseExpression = <Object>[
+      'match',
+      <Object>['get', 'security_tier'],
+      'enclosed_pod',
+      11.0,
+      'covered_shelter',
+      9.5,
+      8.5,
+    ];
+    if (selectedSecureId == null || selectedSecureId.isEmpty) {
+      return baseExpression;
+    }
+    return <Object>[
+      'case',
+      <Object>[
+        '==',
+        <Object>['get', 'secure_id'],
+        selectedSecureId,
+      ],
+      14.0,
+      baseExpression,
+    ];
+  }
+
+  Object _secureSinglesStrokeWidthProperty(String? selectedSecureId) {
+    if (selectedSecureId == null || selectedSecureId.isEmpty) {
+      return 2.25;
+    }
+    return <Object>[
+      'case',
+      <Object>[
+        '==',
+        <Object>['get', 'secure_id'],
+        selectedSecureId,
+      ],
+      3.5,
+      2.25,
+    ];
   }
 
   Future<void> _updateSelectedSpotHighlight(String? selectedSiteId) async {
@@ -686,7 +876,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   void _syncOverlayHeights() {
     if (!mounted) return;
     var nextSheetHeight = _detailsSheetHeight;
-    if (_selectedSpot == null) {
+    if (!_hasSelectedSheet) {
       nextSheetHeight = 0.0;
     } else {
       final sheetRender = _detailsSheetKey.currentContext?.findRenderObject();
@@ -740,11 +930,125 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
 
   Future<void> _onFilterSelected(SpotFilter filter) async {
     if (filter == _activeFilter) return;
+    final previousFilter = _activeFilter;
     setState(() {
       _activeFilter = filter;
+      if (filter.isSecureOverlay) {
+        _selectedSpot = null;
+      } else {
+        _selectedSecureSpot = null;
+      }
+      _detailsSheetHeight = 0.0;
     });
     unawaited(_analyticsService.logMapFilterChanged(filter: filter.wireValue));
+    if (filter.isSecureOverlay) {
+      unawaited(
+        _analyticsService.logSecureLayerToggled(
+          enabled: true,
+          tierFilter: _activeSecureTier?.wireValue ?? 'all',
+        ),
+      );
+      unawaited(_updateSelectedSpotHighlight(null));
+      await _setLayerGroupVisibility(showSecure: true);
+      await _applySecureTierToMap(_activeSecureTier);
+      return;
+    }
+
+    if (previousFilter.isSecureOverlay) {
+      unawaited(
+        _analyticsService.logSecureLayerToggled(
+          enabled: false,
+          tierFilter: _activeSecureTier?.wireValue ?? 'all',
+        ),
+      );
+      unawaited(_updateSelectedSecureSpotHighlight(null));
+    }
+    await _setLayerGroupVisibility(showSecure: false);
     await _applyFilterToMap(filter);
+  }
+
+  Future<void> _onSecureTierSelected(SecurityTier? tier) async {
+    if (tier == _activeSecureTier) return;
+    setState(() {
+      _activeSecureTier = tier;
+    });
+    unawaited(
+      _analyticsService.logSecureLayerToggled(
+        enabled: true,
+        tierFilter: tier?.wireValue ?? 'all',
+      ),
+    );
+    await _applySecureTierToMap(tier);
+  }
+
+  Future<void> _setLayerGroupVisibility({required bool showSecure}) async {
+    final map = _mapboxMap;
+    if (!mounted || map == null) return;
+    final regularVisibility = showSecure ? 'none' : 'visible';
+    final secureVisibility = showSecure ? 'visible' : 'none';
+    for (final layerId in <String>[
+      _spotsClusterLayerId,
+      _spotsCountLayerId,
+      _spotsSinglesLayerId,
+    ]) {
+      try {
+        if (await map.styleLayerExists(layerId)) {
+          await map.setStyleLayerProperty(
+            layerId,
+            'visibility',
+            regularVisibility,
+          );
+        }
+      } catch (error) {
+        debugPrint('Error toggling visibility for $layerId: $error');
+      }
+    }
+    for (final layerId in <String>[
+      _secureSpotsClusterLayerId,
+      _secureSpotsCountLayerId,
+      _secureSpotsSinglesLayerId,
+    ]) {
+      try {
+        if (await map.styleLayerExists(layerId)) {
+          await map.setStyleLayerProperty(
+            layerId,
+            'visibility',
+            secureVisibility,
+          );
+        }
+      } catch (error) {
+        debugPrint('Error toggling visibility for $layerId: $error');
+      }
+    }
+  }
+
+  Future<void> _applySecureTierToMap(SecurityTier? tier) async {
+    final requestToken = ++_secureFilterRequestToken;
+    try {
+      final rawUri = await _secureSpotsRepository.getGeoJsonUriForTier(tier);
+      final uri = await _resolveMapSourceUri(rawUri);
+      final map = _mapboxMap;
+      if (!mounted ||
+          map == null ||
+          requestToken != _secureFilterRequestToken ||
+          _activeSecureTier != tier) {
+        return;
+      }
+      if (await map.styleSourceExists(_secureSpotsSourceId)) {
+        await map.setStyleSourceProperty(_secureSpotsSourceId, 'data', uri);
+      }
+    } catch (error) {
+      debugPrint(
+        'Error applying secure parking tier ${tier?.wireValue ?? 'all'}: $error',
+      );
+      if (mounted &&
+          requestToken == _secureFilterRequestToken &&
+          _activeSecureTier == tier) {
+        _showStatusMessage(
+          'Unable to update secure parking filter. Please try again.',
+        );
+      }
+    }
   }
 
   Future<String> _resolveMapSourceUri(String uri) {
@@ -850,6 +1154,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
       final map = _mapboxMap;
       if (!mounted || map == null) return;
       final activeFilter = _activeFilter;
+      if (activeFilter.isSecureOverlay) return;
       final requestToken = ++_filterRequestToken;
       try {
         final rawUriToApply = activeFilter == SpotFilter.all
@@ -873,6 +1178,38 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
       }
     });
 
+    await _secureSpotsUpdatedSubscription?.cancel();
+    _secureSpotsUpdatedSubscription = _secureSpotsRepository
+        .onSecureSpotsUpdated
+        .listen((updatedUri) async {
+          final map = _mapboxMap;
+          if (!mounted || map == null) return;
+          final activeTier = _activeSecureTier;
+          final requestToken = ++_secureFilterRequestToken;
+          try {
+            final rawUriToApply = activeTier == null
+                ? updatedUri
+                : await _secureSpotsRepository.getGeoJsonUriForTier(activeTier);
+            final uriToApply = await _resolveMapSourceUri(rawUriToApply);
+            final currentMap = _mapboxMap;
+            if (!mounted ||
+                currentMap == null ||
+                requestToken != _secureFilterRequestToken ||
+                _activeSecureTier != activeTier) {
+              return;
+            }
+            if (await currentMap.styleSourceExists(_secureSpotsSourceId)) {
+              await currentMap.setStyleSourceProperty(
+                _secureSpotsSourceId,
+                'data',
+                uriToApply,
+              );
+            }
+          } catch (error) {
+            debugPrint('Error updating secure spots GeoJSON source: $error');
+          }
+        });
+
     _styleLoadFallbackTimer?.cancel();
     _styleLoadFallbackTimer = Timer(const Duration(milliseconds: 2000), () {
       if (mounted && _mapboxMap != null) {
@@ -880,6 +1217,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
       }
     });
     unawaited(_spotsRepository.syncRemoteSpotsInBackground());
+    unawaited(_secureSpotsRepository.syncRemoteSpotsInBackground());
   }
 
   Future<void> _installSpotsLayersIfNeeded() async {
@@ -924,8 +1262,16 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     }
 
     final initialFilter = _activeFilter;
+    final showSecure = initialFilter.isSecureOverlay;
+    final regularFilter = showSecure ? SpotFilter.all : initialFilter;
+    final regularVisibility = showSecure
+        ? mapbox.Visibility.NONE
+        : mapbox.Visibility.VISIBLE;
+    final secureVisibility = showSecure
+        ? mapbox.Visibility.VISIBLE
+        : mapbox.Visibility.NONE;
     final rawInitialUri = await _spotsRepository.getGeoJsonUriForFilter(
-      initialFilter,
+      regularFilter,
     );
     final initialUri = await _resolveMapSourceUri(rawInitialUri);
     if (!mounted || _mapboxMap == null) return;
@@ -978,6 +1324,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
         circleStrokeWidth: 2.0,
         circleStrokeColor: ParkingMapScreen.clusterHaloColor.toARGB32(),
         circleStrokeOpacity: 0.92,
+        visibility: regularVisibility,
       ),
     );
     if (!mounted || _mapboxMap == null) return;
@@ -991,6 +1338,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
         textFont: ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
         textSize: 12.5,
         textColor: ParkingMapScreen.clusterCountTextColor.toARGB32(),
+        visibility: regularVisibility,
       ),
     );
     if (!mounted || _mapboxMap == null) return;
@@ -1018,8 +1366,104 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
             : (_singlesStrokeWidthProperty(selectedSiteId) as List<Object>),
         circleStrokeColor: Colors.white.toARGB32(),
         circleStrokeOpacity: 0.95,
+        visibility: regularVisibility,
       ),
     );
+    if (!mounted || _mapboxMap == null) return;
+
+    try {
+      final rawSecureUri = await _secureSpotsRepository.getGeoJsonUriForTier(
+        _activeSecureTier,
+      );
+      final secureUri = await _resolveMapSourceUri(rawSecureUri);
+      if (!mounted || _mapboxMap == null) return;
+
+      await map.addSource(
+        mapbox.GeoJsonSource(
+          id: _secureSpotsSourceId,
+          data: secureUri,
+          cluster: true,
+          clusterRadius: 44,
+          clusterMaxZoom: 13,
+        ),
+      );
+      await map.addLayer(
+        mapbox.CircleLayer(
+          id: _secureSpotsClusterLayerId,
+          sourceId: _secureSpotsSourceId,
+          filter: ['has', 'point_count'],
+          circleColorExpression: [
+            'step',
+            ['get', 'point_count'],
+            '#EDE9FE',
+            20,
+            '#DDD6FE',
+            100,
+            '#C4B5FD',
+          ],
+          circleRadiusExpression: [
+            'step',
+            ['get', 'point_count'],
+            17.0,
+            20,
+            22.0,
+            100,
+            27.0,
+          ],
+          circleOpacity: 0.92,
+          circleStrokeWidth: 2.0,
+          circleStrokeColor: ParkingMapScreen.clusterHaloColor.toARGB32(),
+          circleStrokeOpacity: 0.95,
+          visibility: secureVisibility,
+        ),
+      );
+      await map.addLayer(
+        mapbox.SymbolLayer(
+          id: _secureSpotsCountLayerId,
+          sourceId: _secureSpotsSourceId,
+          filter: ['has', 'point_count'],
+          textFieldExpression: ['get', 'point_count_abbreviated'],
+          textFont: ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
+          textSize: 12.5,
+          textColor: ParkingMapScreen.secureClusterCountTextColor.toARGB32(),
+          visibility: secureVisibility,
+        ),
+      );
+      final selectedSecureId = _selectedSecureSpot?.secureId;
+      await map.addLayer(
+        mapbox.CircleLayer(
+          id: _secureSpotsSinglesLayerId,
+          sourceId: _secureSpotsSourceId,
+          filter: [
+            '!',
+            ['has', 'point_count'],
+          ],
+          circleColorExpression: [
+            'match',
+            ['get', 'security_tier'],
+            'enclosed_pod',
+            '#6D28D9',
+            'covered_shelter',
+            '#7C3AED',
+            '#5B21B6',
+          ],
+          circleRadiusExpression: _secureSinglesRadiusExpression(
+            selectedSecureId,
+          ),
+          circleOpacity: 0.95,
+          circleStrokeWidth: selectedSecureId == null ? 2.25 : null,
+          circleStrokeWidthExpression: selectedSecureId == null
+              ? null
+              : (_secureSinglesStrokeWidthProperty(selectedSecureId)
+                    as List<Object>),
+          circleStrokeColor: Colors.white.toARGB32(),
+          circleStrokeOpacity: 0.98,
+          visibility: secureVisibility,
+        ),
+      );
+    } catch (error) {
+      debugPrint('Error installing secure parking layers: $error');
+    }
     if (!mounted || _mapboxMap == null) return;
 
     _registerMapInteractions(map);
@@ -1080,6 +1524,12 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     try {
       map.removeInteraction(_singleSpotTapInteractionId);
     } catch (_) {}
+    try {
+      map.removeInteraction(_secureClusterTapInteractionId);
+    } catch (_) {}
+    try {
+      map.removeInteraction(_secureSingleTapInteractionId);
+    } catch (_) {}
 
     map.addInteraction(
       mapbox.TapInteraction(
@@ -1088,7 +1538,12 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
         (feature, tapContext) async {
           final activeMap = _mapboxMap;
           if (!mounted || activeMap == null) return;
-          await _handleClusterTap(activeMap, feature, tapContext);
+          await _handleClusterTap(
+            activeMap,
+            feature,
+            tapContext,
+            sourceId: _spotsSourceId,
+          );
         },
       ),
       interactionID: _clusterTapInteractionId,
@@ -1110,13 +1565,48 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
       ),
       interactionID: _singleSpotTapInteractionId,
     );
+
+    map.addInteraction(
+      mapbox.TapInteraction(
+        mapbox.FeaturesetDescriptor(layerId: _secureSpotsClusterLayerId),
+        radius: defaultTargetPlatform == TargetPlatform.android ? 8.0 : 6.0,
+        (feature, tapContext) async {
+          final activeMap = _mapboxMap;
+          if (!mounted || activeMap == null) return;
+          await _handleClusterTap(
+            activeMap,
+            feature,
+            tapContext,
+            sourceId: _secureSpotsSourceId,
+          );
+        },
+      ),
+      interactionID: _secureClusterTapInteractionId,
+    );
+
+    map.addInteraction(
+      mapbox.TapInteraction(
+        mapbox.FeaturesetDescriptor(layerId: _secureSpotsSinglesLayerId),
+        radius: defaultTargetPlatform == TargetPlatform.android ? 18.0 : 16.0,
+        (feature, tapContext) {
+          if (!mounted) return;
+          final secureSpot = SecureSpot.fromJson(
+            feature.properties,
+            geometry: feature.geometry,
+          );
+          _selectSecureSpot(secureSpot);
+        },
+      ),
+      interactionID: _secureSingleTapInteractionId,
+    );
   }
 
   Future<void> _handleClusterTap(
     mapbox.MapboxMap map,
     mapbox.FeaturesetFeature feature,
-    mapbox.MapContentGestureContext tapContext,
-  ) async {
+    mapbox.MapContentGestureContext tapContext, {
+    String sourceId = _spotsSourceId,
+  }) async {
     try {
       final geometry = feature.geometry;
       final coordinates = geometry['coordinates'] as List?;
@@ -1142,7 +1632,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
           'properties': feature.properties,
         };
         final result = await map.getGeoJsonClusterExpansionZoom(
-          _spotsSourceId,
+          sourceId,
           clusterFeature,
         );
         final rawValue = result.value;
@@ -1191,7 +1681,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
         screenSize.width > screenSize.height &&
         screenSize.width >= 420;
     final compactPortraitSheetOpen =
-        _selectedSpot != null && !compactLandscape && compactHeader;
+        _hasSelectedSheet && !compactLandscape && compactHeader;
 
     final mapWidget =
         widget.mapWidgetBuilder?.call(context) ??
@@ -1220,7 +1710,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
       baseBottom,
       screenSize.height - filterReserve - estimatedControlStackHeight,
     );
-    final sheetReserve = (_selectedSpot != null && !compactLandscape)
+    final sheetReserve = (_hasSelectedSheet && !compactLandscape)
         ? _detailsSheetHeight + 10.0
         : 0.0;
     final rightControlsBottom = math
@@ -1231,9 +1721,9 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
         : null;
 
     return PopScope(
-      canPop: _selectedSpot == null,
+      canPop: !_hasSelectedSheet,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && _selectedSpot != null) {
+        if (!didPop && _hasSelectedSheet) {
           _dismissSelectedSpot();
         }
       },
@@ -1247,7 +1737,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
               excluding: _isLoading,
               child: CallbackShortcuts(
                 bindings: <ShortcutActivator, VoidCallback>{
-                  if (!_isLoading && _selectedSpot != null)
+                  if (!_isLoading && _hasSelectedSheet)
                     const SingleActivator(LogicalKeyboardKey.escape):
                         _dismissSelectedSpot,
                 },
@@ -1386,6 +1876,30 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
                                                       ),
                                                     ),
                                                   ),
+                                                  if (_activeFilter
+                                                      .isSecureOverlay) ...[
+                                                    const SizedBox(width: 4),
+                                                    Semantics(
+                                                      sortKey:
+                                                          const OrdinalSortKey(
+                                                            1.25,
+                                                          ),
+                                                      container: true,
+                                                      explicitChildNodes: true,
+                                                      child: FocusTraversalOrder(
+                                                        order:
+                                                            const NumericFocusOrder(
+                                                              1.25,
+                                                            ),
+                                                        child: SecureTierFilterBar(
+                                                          selectedTier:
+                                                              _activeSecureTier,
+                                                          onTierSelected:
+                                                              _onSecureTierSelected,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ],
                                               ),
                                             )
@@ -1476,6 +1990,28 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
                                                     ),
                                                   ),
                                                 ),
+                                                if (_activeFilter
+                                                    .isSecureOverlay)
+                                                  Semantics(
+                                                    sortKey:
+                                                        const OrdinalSortKey(
+                                                          1.25,
+                                                        ),
+                                                    container: true,
+                                                    explicitChildNodes: true,
+                                                    child: FocusTraversalOrder(
+                                                      order:
+                                                          const NumericFocusOrder(
+                                                            1.25,
+                                                          ),
+                                                      child: SecureTierFilterBar(
+                                                        selectedTier:
+                                                            _activeSecureTier,
+                                                        onTierSelected:
+                                                            _onSecureTierSelected,
+                                                      ),
+                                                    ),
+                                                  ),
                                               ],
                                             ),
                                     ),
@@ -1536,7 +2072,8 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
                                 ],
                               ),
                             ),
-                          if (_selectedSpot != null)
+                          if (_selectedSpot != null ||
+                              _selectedSecureSpot != null)
                             Positioned(
                               left: 0,
                               right: compactLandscape
@@ -1554,34 +2091,93 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
                                     removeRight: compactLandscape,
                                     child: KeyedSubtree(
                                       key: _detailsSheetKey,
-                                      child: SpotDetailsSheet(
-                                        parkingSpot: _selectedSpot!,
-                                        maxHeight: compactSheetMaxHeight,
-                                        isSaved: _savedSpotsRepository.isSaved(
-                                          _selectedSpot!.siteId,
-                                        ),
-                                        onToggleSaved: () => unawaited(
-                                          _toggleSavedSpot(_selectedSpot!),
-                                        ),
-                                        onStreetViewPressed: () =>
-                                            StreetViewLauncher.launchStreetView(
-                                              context,
-                                              spot: _selectedSpot!,
-                                              analytics: _analyticsService,
-                                              onErrorMessage:
-                                                  _showStatusMessage,
-                                            ),
-                                        onNavigatePressed: () =>
-                                            SpotDirectionsLauncher
-                                                .launchDirections(
-                                                  context,
-                                                  spot: _selectedSpot!,
-                                                  analytics: _analyticsService,
-                                                  onErrorMessage:
-                                                      _showStatusMessage,
+                                      child: _selectedSecureSpot != null
+                                          ? SecureSpotDetailsSheet(
+                                              secureSpot: _selectedSecureSpot!,
+                                              maxHeight: compactSheetMaxHeight,
+                                              isSaved: _savedSpotsRepository
+                                                  .isSaved(
+                                                    _selectedSecureSpot!
+                                                        .secureId,
+                                                  ),
+                                              onToggleSaved: () => unawaited(
+                                                _toggleSavedSpot(
+                                                  _selectedSecureSpot!
+                                                      .toParkingSpot(),
                                                 ),
-                                        onClose: _dismissSelectedSpot,
-                                      ),
+                                              ),
+                                              onOpenBookingPressed:
+                                                  _selectedSecureSpot!
+                                                          .bookingUrl ==
+                                                      null
+                                                  ? null
+                                                  : () => SecureBookingLauncher
+                                                        .launchBookingUrl(
+                                                          context,
+                                                          spot:
+                                                              _selectedSecureSpot!,
+                                                          analytics:
+                                                              _analyticsService,
+                                                          onErrorMessage:
+                                                              _showStatusMessage,
+                                                        ),
+                                              onStreetViewPressed: () =>
+                                                  StreetViewLauncher.launchStreetView(
+                                                    context,
+                                                    spot: _selectedSecureSpot!
+                                                        .toParkingSpot(),
+                                                    analytics:
+                                                        _analyticsService,
+                                                    onErrorMessage:
+                                                        _showStatusMessage,
+                                                  ),
+                                              onNavigatePressed: () =>
+                                                  SpotDirectionsLauncher
+                                                      .launchDirections(
+                                                        context,
+                                                        spot:
+                                                            _selectedSecureSpot!
+                                                                .toParkingSpot(),
+                                                        analytics:
+                                                            _analyticsService,
+                                                        onErrorMessage:
+                                                            _showStatusMessage,
+                                                      ),
+                                              onClose: _dismissSelectedSpot,
+                                            )
+                                          : SpotDetailsSheet(
+                                              parkingSpot: _selectedSpot!,
+                                              maxHeight: compactSheetMaxHeight,
+                                              isSaved: _savedSpotsRepository
+                                                  .isSaved(
+                                                    _selectedSpot!.siteId,
+                                                  ),
+                                              onToggleSaved: () => unawaited(
+                                                _toggleSavedSpot(
+                                                  _selectedSpot!,
+                                                ),
+                                              ),
+                                              onStreetViewPressed: () =>
+                                                  StreetViewLauncher.launchStreetView(
+                                                    context,
+                                                    spot: _selectedSpot!,
+                                                    analytics:
+                                                        _analyticsService,
+                                                    onErrorMessage:
+                                                        _showStatusMessage,
+                                                  ),
+                                              onNavigatePressed: () =>
+                                                  SpotDirectionsLauncher
+                                                      .launchDirections(
+                                                        context,
+                                                        spot: _selectedSpot!,
+                                                        analytics:
+                                                            _analyticsService,
+                                                        onErrorMessage:
+                                                            _showStatusMessage,
+                                                      ),
+                                              onClose: _dismissSelectedSpot,
+                                            ),
                                     ),
                                   ),
                                 ),
