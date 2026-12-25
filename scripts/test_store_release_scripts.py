@@ -424,6 +424,70 @@ class IosSyncTest(unittest.TestCase):
                 },
             )
 
+    def test_resolve_and_attach_build_polls_processing_until_valid(self) -> None:
+        polls = {"n": 0}
+        sleeps: list[float] = []
+
+        def handler(method: str, path: str, **kwargs: Any) -> tuple[int, dict[str, Any]]:
+            if (method, path) == ("GET", "/builds"):
+                polls["n"] += 1
+                state = "PROCESSING" if polls["n"] == 1 else "VALID"
+                return 200, {
+                    "data": [
+                        {
+                            "id": "build-20",
+                            "attributes": {
+                                "version": "20",
+                                "processingState": state,
+                                "usesNonExemptEncryption": False,
+                            },
+                        }
+                    ]
+                }
+            return 200, {}
+
+        client = _MockAscClient(handler)
+        resolved = ios_mod._resolve_and_attach_build(
+            client,
+            "6753570808",
+            "ver-140",
+            "",
+            "20",
+            False,
+            wait_for_build_seconds=120,
+            sleep_fn=sleeps.append,
+        )
+        self.assertEqual(resolved, "build-20")
+        self.assertEqual(polls["n"], 2)
+        self.assertEqual(sleeps, [30.0])
+
+    def test_resolve_and_attach_build_fails_fast_on_invalid(self) -> None:
+        def handler(method: str, path: str, **kwargs: Any) -> tuple[int, dict[str, Any]]:
+            if (method, path) == ("GET", "/builds"):
+                return 200, {
+                    "data": [
+                        {
+                            "id": "build-bad",
+                            "attributes": {"version": "20", "processingState": "INVALID"},
+                        }
+                    ]
+                }
+            return 200, {}
+
+        client = _MockAscClient(handler)
+        with self.assertRaises(SystemExit) as ctx:
+            ios_mod._resolve_and_attach_build(
+                client,
+                "6753570808",
+                "ver-140",
+                "",
+                "20",
+                False,
+                wait_for_build_seconds=120,
+                sleep_fn=lambda _: None,
+            )
+        self.assertEqual(ctx.exception.code, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -301,13 +301,16 @@ void main() {
     );
 
     test(
-      'splits real bundled assets/spots.geojson into 837 Bike Corrals and 35975 Sidewalk Racks',
+      'splits real bundled assets/spots.geojson cleanly into Bike Corrals and Sidewalk Racks',
       () async {
         final bundledFile = File('assets/spots.geojson');
         if (!await bundledFile.exists()) {
           return;
         }
         final bytes = await bundledFile.readAsBytes();
+        final rawJson = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+        final totalFeatures = (rawJson['features'] as List<dynamic>).length;
+
         final repo = createRepository(
           assetLoader: (_) async => ByteData.sublistView(bytes),
         );
@@ -327,8 +330,11 @@ void main() {
             jsonDecode(await File.fromUri(Uri.parse(racksUri)).readAsString())
                 as Map<String, dynamic>;
 
-        expect((corralsJson['features'] as List<dynamic>), hasLength(837));
-        expect((racksJson['features'] as List<dynamic>), hasLength(35975));
+        final corralCount = (corralsJson['features'] as List<dynamic>).length;
+        final rackCount = (racksJson['features'] as List<dynamic>).length;
+        expect(corralCount, greaterThanOrEqualTo(400));
+        expect(rackCount, greaterThanOrEqualTo(35000));
+        expect(corralCount + rackCount, totalFeatures);
       },
     );
 

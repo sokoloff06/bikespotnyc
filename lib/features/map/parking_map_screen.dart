@@ -173,7 +173,8 @@ class ParkingMapScreen extends StatefulWidget {
   State<ParkingMapScreen> createState() => _ParkingMapScreenState();
 }
 
-class _ParkingMapScreenState extends State<ParkingMapScreen> {
+class _ParkingMapScreenState extends State<ParkingMapScreen>
+    with WidgetsBindingObserver {
   static const String _spotsSourceId = 'spots';
   static const String _spotsClusterLayerId = 'spots-cluster';
   static const String _spotsCountLayerId = 'spots-count';
@@ -193,6 +194,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   static const String _secureSingleTapInteractionId = 'secure-single-spot-tap';
   static const double _minZoom = 0.0;
   static const double _maxZoom = 22.0;
+  static const Duration _resumeSyncInterval = Duration(hours: 6);
   static const Color _savedRingColor = Color(0xFFD97706);
   static const Color _destinationPinColor = Color(0xFFDC2626);
   static const List<Object> _isBikeCorralExpression = <Object>[
@@ -246,6 +248,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   bool _initialCameraVerified = false;
   Timer? _styleLoadFallbackTimer;
   late bool _isLoading;
+  DateTime? _lastSyncCheckAt;
   StreamSubscription<Position>? _positionStreamSubscription;
   StreamSubscription<String>? _spotsUpdatedSubscription;
   StreamSubscription<String>? _secureSpotsUpdatedSubscription;
@@ -256,6 +259,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _isLoading = widget.initialLoading;
     _activeFilter = widget.initialFilter;
     _selectedSpot = widget.initialSelectedSpot;
@@ -357,6 +361,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _styleLoadFallbackTimer?.cancel();
     _styleLoadFallbackTimer = null;
     _statusBannerTimer?.cancel();
@@ -378,6 +383,22 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
     _mapboxMap = null;
     _lastCompassMarginTop = null;
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed ||
+        widget.skipPlatformInit ||
+        _mapboxMap == null) {
+      return;
+    }
+    final lastCheck = _lastSyncCheckAt;
+    if (lastCheck == null ||
+        DateTime.now().difference(lastCheck) >= _resumeSyncInterval) {
+      _lastSyncCheckAt = DateTime.now();
+      unawaited(_spotsRepository.syncRemoteSpotsInBackground());
+      unawaited(_secureSpotsRepository.syncRemoteSpotsInBackground());
+    }
   }
 
   void _showStatusMessage(String message) {
@@ -1216,6 +1237,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen> {
         unawaited(_installSpotsLayersIfNeeded());
       }
     });
+    _lastSyncCheckAt = DateTime.now();
     unawaited(_spotsRepository.syncRemoteSpotsInBackground());
     unawaited(_secureSpotsRepository.syncRemoteSpotsInBackground());
   }
