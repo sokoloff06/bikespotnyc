@@ -2,7 +2,7 @@
 
 ## 1. App Identity
 - **App Name:** BikeSpotNYC ("NYC Bicycle Parking")
-- **Framework & SDK:** Flutter `>=3.47.7`, Dart `>=3.11.0 <4.0.0` (`pubspec.yaml` version `1.4.0+21`)
+- **Framework & SDK:** Flutter `>=3.47.7`, Dart `>=3.11.0 <4.0.0` (`pubspec.yaml` version `1.4.0+22`)
 - **Bundle / Application ID:** `com.visokolov.bikespotnyc` (iOS & Android)
 - **Firebase Project:** `bikespot-nyc` (`firebase.json`)
 - **Companion Cloud / Backend Repo:** `https://github.com/sokoloff06/bikespotnyc-cloud` (cloned as a sibling checkout at `/Users/homac/bikespotnyc-cloud` with its own `AGENTS.md`, `develop`/`main` Gitflow, synced `storage.rules`, and live Firebase Hosting for `bikespot.visokolov.com`; zero Firestore database is provisioned; **never** symlink `bikespotnyc-cloud` inside `/Users/homac/bikespotnyc`, which would pollute `dart analyze` / `flutter test` and cross sandbox boundaries)
