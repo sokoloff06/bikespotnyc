@@ -53,9 +53,15 @@
 		<string>qqmap</string>
 		<string>here-location</string>
 		<string>tomtomgo</string>
+		<string>sms</string>
+		<string>tel</string>
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo of a bike rack to help other NYC cyclists verify its condition.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose a photo of a bike rack to attach to your community status report.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>BikeSpot NYC uses your location to show you on the map and help find nearby bike parking spots</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

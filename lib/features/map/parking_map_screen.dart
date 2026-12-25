@@ -10,6 +10,11 @@ import 'package:bikespotnyc/core/models/parking_spot.dart';
 import 'package:bikespotnyc/core/models/secure_spot.dart';
 import 'package:bikespotnyc/core/models/spot_filter.dart';
 import 'package:bikespotnyc/features/att/att_prompt_service.dart';
+import 'package:bikespotnyc/features/crowd_reports/crowd_report_service.dart';
+import 'package:bikespotnyc/features/crowd_reports/models/spot_report_models.dart';
+import 'package:bikespotnyc/features/crowd_reports/nyc_311_tickets_repository.dart';
+import 'package:bikespotnyc/features/crowd_reports/widgets/nyc_dot_report_sheet.dart';
+import 'package:bikespotnyc/features/crowd_reports/widgets/spot_community_status_section.dart';
 import 'package:bikespotnyc/features/map/widgets/adaptive_fab.dart';
 import 'package:bikespotnyc/features/map/widgets/map_overlay_style.dart';
 import 'package:bikespotnyc/features/map/widgets/map_status_banner.dart';
@@ -35,6 +40,7 @@ import 'package:flutter/material.dart' hide Element;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mapbox;
 import 'package:provider/provider.dart';
 
@@ -160,6 +166,12 @@ class ParkingMapScreen extends StatefulWidget {
   /// Optional destination search service override for dependency injection and testing.
   final DestinationSearchService? destinationSearchService;
 
+  /// Optional crowd report service override for dependency injection and testing.
+  final CrowdReportService? crowdReportService;
+
+  /// Optional NYC 311 tickets repository override for dependency injection and testing.
+  final Nyc311TicketsRepository? nyc311TicketsRepository;
+
   /// Optional map widget builder override for headless widget testing.
   final WidgetBuilder? mapWidgetBuilder;
 
@@ -211,6 +223,8 @@ class ParkingMapScreen extends StatefulWidget {
     this.attPromptService,
     this.savedSpotsRepository,
     this.destinationSearchService,
+    this.crowdReportService,
+    this.nyc311TicketsRepository,
     this.mapWidgetBuilder,
     this.initialLoading = true,
     this.initialFilterLoading = false,
@@ -280,6 +294,8 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
   late final SavedSpotsRepository _savedSpotsRepository;
   late final bool _ownsSavedSpotsRepository;
   late final DestinationSearchService _destinationSearchService;
+  CrowdReportService? _crowdReportService;
+  Nyc311TicketsRepository? _nyc311TicketsRepository;
   IncomingDestinationBridge? _incomingDestinationBridge;
 
   mapbox.MapboxMap? _mapboxMap;
@@ -291,6 +307,10 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
   SecurityTier? _activeSecureTier;
   ParkingSpot? _selectedSpot;
   SecureSpot? _selectedSecureSpot;
+  SpotCommunityState? _selectedSpotCommunityState;
+  List<Nyc311Ticket> _selectedSpotTickets = const <Nyc311Ticket>[];
+  bool _isSubmittingCommunityReport = false;
+  String? _communityFeedbackMessage;
   DestinationResult? _activeDestination;
   double _detailsSheetHeight = 0.0;
   double _topOverlayHeight = 0.0;
@@ -341,6 +361,11 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
     _savedSpotsRepository.addListener(_onSavedSpotsChanged);
     unawaited(_savedSpotsRepository.load());
     _destinationSearchService = _resolveDestinationSearchService();
+    _crowdReportService = _resolveCrowdReportService();
+    _nyc311TicketsRepository = _resolveNyc311TicketsRepository();
+    if (_nyc311TicketsRepository != null && !widget.skipPlatformInit) {
+      unawaited(_nyc311TicketsRepository!.loadCachedTickets());
+    }
     widget.onSpotSelectorReady?.call(_selectSpot);
     widget.onSecureSpotSelectorReady?.call(_selectSecureSpot);
     if (!widget.skipPlatformInit) {
@@ -394,6 +419,28 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
       return context.read<DestinationSearchService>();
     } on ProviderNotFoundException {
       return DestinationSearchService(spotsRepository: _spotsRepository);
+    }
+  }
+
+  CrowdReportService? _resolveCrowdReportService() {
+    if (widget.crowdReportService != null) {
+      return widget.crowdReportService;
+    }
+    try {
+      return context.read<CrowdReportService>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  Nyc311TicketsRepository? _resolveNyc311TicketsRepository() {
+    if (widget.nyc311TicketsRepository != null) {
+      return widget.nyc311TicketsRepository;
+    }
+    try {
+      return context.read<Nyc311TicketsRepository>();
+    } on ProviderNotFoundException {
+      return null;
     }
   }
 
@@ -463,6 +510,9 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
       _lastSyncCheckAt = DateTime.now();
       unawaited(_spotsRepository.syncRemoteSpotsInBackground());
       unawaited(_secureSpotsRepository.syncRemoteSpotsInBackground());
+      if (_nyc311TicketsRepository != null) {
+        unawaited(_nyc311TicketsRepository!.syncInBackground());
+      }
     }
   }
 
@@ -598,12 +648,222 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
     unawaited(_analyticsService.logParkingDetailsViewed(spot));
     unawaited(_attPromptService?.onSpotSelected());
     if (!mounted) return;
+    final cachedState = _crowdReportService?.peekCachedState(spot.siteId);
+    final nearbyTickets =
+        _nyc311TicketsRepository?.findNearbyTickets(
+          spot.latitude,
+          spot.longitude,
+        ) ??
+        const <Nyc311Ticket>[];
     setState(() {
       _selectedSecureSpot = null;
       _selectedSpot = spot;
+      _selectedSpotCommunityState =
+          cachedState ?? SpotCommunityState.empty(spot.siteId);
+      _selectedSpotTickets = nearbyTickets;
+      _isSubmittingCommunityReport = false;
+      _communityFeedbackMessage = null;
     });
     unawaited(_updateSelectedSpotHighlight(spot.siteId));
     unawaited(_updateSelectedSecureSpotHighlight(null));
+    final crowdService = _crowdReportService;
+    if (crowdService != null) {
+      unawaited(_loadCommunityStateForSpot(spot.siteId, crowdService));
+    }
+  }
+
+  Future<void> _loadCommunityStateForSpot(
+    String siteId,
+    CrowdReportService service,
+  ) async {
+    final state = await service.fetchSpotState(siteId);
+    if (!mounted || _selectedSpot?.siteId != siteId) return;
+    setState(() {
+      _selectedSpotCommunityState = state;
+    });
+  }
+
+  Future<void> _submitCommunityVote(
+    ParkingSpot spot,
+    SpotReportStatus status, {
+    Uint8List? jpegBytes,
+  }) async {
+    final service = _crowdReportService;
+    if (service == null || _isSubmittingCommunityReport) return;
+    setState(() {
+      _isSubmittingCommunityReport = true;
+      _communityFeedbackMessage = null;
+    });
+    try {
+      final updated = await service.submitReport(
+        spot: spot,
+        status: status,
+        jpegBytes: jpegBytes,
+      );
+      if (!mounted || _selectedSpot?.siteId != spot.siteId) return;
+      setState(() {
+        _selectedSpotCommunityState = updated;
+        _isSubmittingCommunityReport = false;
+        _communityFeedbackMessage = jpegBytes != null
+            ? 'Report & photo saved. Thanks for helping NYC cyclists!'
+            : 'Saved: ${status.label}. Thanks for checking in!';
+      });
+    } catch (error) {
+      if (!mounted || _selectedSpot?.siteId != spot.siteId) return;
+      setState(() {
+        _isSubmittingCommunityReport = false;
+        _communityFeedbackMessage =
+            'Could not submit report right now. Check your connection and try again.';
+      });
+      debugPrint('Failed to submit crowd report: $error');
+    }
+  }
+
+  Future<void> _pickAndUploadRackPhoto(ParkingSpot spot) async {
+    final service = _crowdReportService;
+    if (service == null || _isSubmittingCommunityReport) return;
+    final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
+    final ImageSource? source;
+    if (isIOS) {
+      source = await showCupertinoModalPopup<ImageSource>(
+        context: context,
+        builder: (popupContext) => CupertinoActionSheet(
+          title: const Text('Add Rack Photo'),
+          message: const Text('Attach a photo of this bike rack (max 2 MB).'),
+          actions: [
+            CupertinoActionSheetAction(
+              onPressed: () =>
+                  Navigator.of(popupContext).pop(ImageSource.camera),
+              child: const Text('Take Photo'),
+            ),
+            CupertinoActionSheetAction(
+              onPressed: () =>
+                  Navigator.of(popupContext).pop(ImageSource.gallery),
+              child: const Text('Choose from Library'),
+            ),
+          ],
+          cancelButton: CupertinoActionSheetAction(
+            onPressed: () => Navigator.of(popupContext).pop(),
+            child: const Text('Cancel'),
+          ),
+        ),
+      );
+    } else {
+      source = await showModalBottomSheet<ImageSource>(
+        context: context,
+        useSafeArea: true,
+        builder: (sheetContext) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Text(
+                  'Add Rack Photo',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+              ),
+              ListTile(
+                minTileHeight: 48,
+                leading: const Icon(Icons.camera_alt_outlined),
+                title: const Text('Take Photo'),
+                onTap: () =>
+                    Navigator.of(sheetContext).pop(ImageSource.camera),
+              ),
+              ListTile(
+                minTileHeight: 48,
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Choose from Library'),
+                onTap: () =>
+                    Navigator.of(sheetContext).pop(ImageSource.gallery),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (source == null || !mounted) return;
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 80,
+      );
+      if (picked == null || !mounted) return;
+      final bytes = await picked.readAsBytes();
+      if (bytes.length > CrowdReportService.maxPhotoBytes) {
+        if (!mounted) return;
+        setState(() {
+          _communityFeedbackMessage =
+              'Photo exceeds the 2 MB limit. Try taking another photo.';
+        });
+        return;
+      }
+      final currentStatus =
+          _selectedSpotCommunityState?.userVote?.status ??
+          SpotReportStatus.stillThere;
+      await _submitCommunityVote(spot, currentStatus, jpegBytes: bytes);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _communityFeedbackMessage =
+            'Unable to access camera or photos. Check app permissions.';
+      });
+      debugPrint('Rack photo picker error: $error');
+    }
+  }
+
+  Future<void> _flagCommunityPhoto(
+    ParkingSpot spot,
+    PhotoFlagReason reason,
+  ) async {
+    final service = _crowdReportService;
+    final photoUid = _selectedSpotCommunityState?.summary.latestPhotoUid;
+    if (service == null || photoUid == null || photoUid.isEmpty) return;
+    setState(() {
+      _isSubmittingCommunityReport = true;
+    });
+    try {
+      final updated = await service.flagPhoto(
+        siteId: spot.siteId,
+        photoUid: photoUid,
+        reason: reason,
+      );
+      if (!mounted || _selectedSpot?.siteId != spot.siteId) return;
+      setState(() {
+        _selectedSpotCommunityState = updated;
+        _isSubmittingCommunityReport = false;
+        _communityFeedbackMessage =
+            'Photo flagged and removed for review. Thank you.';
+      });
+    } catch (error) {
+      if (!mounted || _selectedSpot?.siteId != spot.siteId) return;
+      setState(() {
+        _isSubmittingCommunityReport = false;
+        _communityFeedbackMessage =
+            'Could not flag photo right now. Please try again.';
+      });
+      debugPrint('Failed to flag community photo: $error');
+    }
+  }
+
+  void _openNycDotReportSheet(ParkingSpot spot) {
+    final issueStatus = _selectedSpotCommunityState?.userVote?.status.isIssue ==
+            true
+        ? _selectedSpotCommunityState?.userVote?.status
+        : null;
+    unawaited(
+      showNycDotReportSheet(
+        context,
+        spot: spot,
+        analytics: _analyticsService,
+        issueStatus: issueStatus,
+        onStatusMessage: _showStatusMessage,
+      ),
+    );
   }
 
   void _selectSecureSpot(SecureSpot spot) {
@@ -1722,6 +1982,9 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
     _lastSyncCheckAt = DateTime.now();
     unawaited(_spotsRepository.syncRemoteSpotsInBackground());
     unawaited(_secureSpotsRepository.syncRemoteSpotsInBackground());
+    if (_nyc311TicketsRepository != null) {
+      unawaited(_nyc311TicketsRepository!.syncInBackground());
+    }
   }
 
   Future<void> _installSpotsLayersIfNeeded() async {
@@ -2704,6 +2967,77 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
                                                     onErrorMessage:
                                                         _showStatusMessage,
                                                   ),
+                                              collapsedStatusBadge:
+                                                  _crowdReportService != null ||
+                                                      _selectedSpotTickets
+                                                          .isNotEmpty
+                                                  ? SpotCommunityStatusBadge(
+                                                      summary:
+                                                          _selectedSpotCommunityState
+                                                              ?.summary ??
+                                                          SpotCommunitySummary.empty(
+                                                            _selectedSpot!
+                                                                .siteId,
+                                                          ),
+                                                      openTicket:
+                                                          _selectedSpotTickets
+                                                              .isNotEmpty
+                                                          ? _selectedSpotTickets
+                                                                .first
+                                                          : null,
+                                                    )
+                                                  : null,
+                                              expandedCommunitySection:
+                                                  _crowdReportService != null ||
+                                                      _nyc311TicketsRepository !=
+                                                          null
+                                                  ? SpotCommunityStatusSection(
+                                                      summary:
+                                                          _selectedSpotCommunityState
+                                                              ?.summary ??
+                                                          SpotCommunitySummary.empty(
+                                                            _selectedSpot!
+                                                                .siteId,
+                                                          ),
+                                                      userVote:
+                                                          _selectedSpotCommunityState
+                                                              ?.userVote,
+                                                      openTicket:
+                                                          _selectedSpotTickets
+                                                              .isNotEmpty
+                                                          ? _selectedSpotTickets
+                                                                .first
+                                                          : null,
+                                                      isSubmitting:
+                                                          _isSubmittingCommunityReport,
+                                                      feedbackMessage:
+                                                          _communityFeedbackMessage,
+                                                      onVoteSelected: (status) =>
+                                                          unawaited(
+                                                            _submitCommunityVote(
+                                                              _selectedSpot!,
+                                                              status,
+                                                            ),
+                                                          ),
+                                                      onAddPhotoPressed: () =>
+                                                          unawaited(
+                                                            _pickAndUploadRackPhoto(
+                                                              _selectedSpot!,
+                                                            ),
+                                                          ),
+                                                      onReportToDotPressed: () =>
+                                                          _openNycDotReportSheet(
+                                                            _selectedSpot!,
+                                                          ),
+                                                      onFlagPhoto: (reason) =>
+                                                          unawaited(
+                                                            _flagCommunityPhoto(
+                                                              _selectedSpot!,
+                                                              reason,
+                                                            ),
+                                                          ),
+                                                    )
+                                                  : null,
                                               onNavigatePressed: () =>
                                                   SpotDirectionsLauncher
                                                       .launchDirections(
