@@ -57,6 +57,14 @@ SCENES = (
         "lon": -74.0022,
         "wait_s": 8.5,
     },
+    {
+        "scene": "5_sheltered_pod",
+        "filename": "05_sheltered_secure_parking.png",
+        "appearance": "light",
+        "lat": 40.7359,
+        "lon": -73.9936,
+        "wait_s": 7.5,
+    },
 )
 
 SWIFT_FLATTEN_RGB = r"""
