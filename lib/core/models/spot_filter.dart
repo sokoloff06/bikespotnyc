@@ -3,6 +3,13 @@ enum SpotFilter {
   /// Shows all NYC bicycle parking spots (both corrals and sidewalk racks).
   all(wireValue: 'all', label: 'All', semanticsLabel: 'All bike parking spots'),
 
+  /// Shows secure & covered bike parking (enclosed pods, garages, shelters).
+  secureOnly(
+    wireValue: 'secure',
+    label: 'Secure & Covered',
+    semanticsLabel: 'Secure and covered bike parking only',
+  ),
+
   /// Shows only NYC DOT in-street Bike Corrals.
   corralsOnly(
     wireValue: 'corrals',
@@ -33,6 +40,9 @@ enum SpotFilter {
   /// Screen-reader announcement label for this filter option.
   final String semanticsLabel;
 
+  /// Whether this filter activates the separate secure & covered parking overlay.
+  bool get isSecureOverlay => this == SpotFilter.secureOnly;
+
   /// Returns whether GeoJSON [properties] identify a NYC DOT Bike Corral.
   static bool isBikeCorralProperties(Map<Object?, Object?>? properties) {
     if (properties == null) return false;
@@ -57,6 +67,8 @@ enum SpotFilter {
     switch (this) {
       case SpotFilter.all:
         return true;
+      case SpotFilter.secureOnly:
+        return false;
       case SpotFilter.corralsOnly:
         return isBikeCorralProperties(properties);
       case SpotFilter.sidewalkRacksOnly:
@@ -69,6 +81,8 @@ enum SpotFilter {
     switch (this) {
       case SpotFilter.all:
         return true;
+      case SpotFilter.secureOnly:
+        return false;
       case SpotFilter.corralsOnly:
         return isBikeCorralFeature(feature);
       case SpotFilter.sidewalkRacksOnly:

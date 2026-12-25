@@ -161,6 +161,15 @@ void main() {
       expect(SpotFilter.all.wireValue, 'all');
       expect(SpotFilter.all.label, 'All');
       expect(SpotFilter.all.semanticsLabel, 'All bike parking spots');
+      expect(SpotFilter.all.isSecureOverlay, isFalse);
+
+      expect(SpotFilter.secureOnly.wireValue, 'secure');
+      expect(SpotFilter.secureOnly.label, 'Secure & Covered');
+      expect(
+        SpotFilter.secureOnly.semanticsLabel,
+        'Secure and covered bike parking only',
+      );
+      expect(SpotFilter.secureOnly.isSecureOverlay, isTrue);
 
       expect(SpotFilter.corralsOnly.wireValue, 'corrals');
       expect(SpotFilter.corralsOnly.label, 'Bike Corrals');

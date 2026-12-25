@@ -41,7 +41,7 @@ double _contrastRatio(Color a, Color b) {
 void main() {
   group('SpotFilterBar behavior & semantics', () {
     testWidgets(
-      'renders all 3 filter pills, fires onFilterSelected only on change, and updates selected semantics on Android',
+      'renders all 4 filter pills, fires onFilterSelected only on change, and updates selected semantics on Android',
       (WidgetTester tester) async {
         final semanticsHandle = tester.ensureSemantics();
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -72,11 +72,16 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('All'), findsOneWidget);
+          expect(find.text('Secure & Covered'), findsOneWidget);
           expect(find.text('Bike Corrals'), findsOneWidget);
           expect(find.text('Sidewalk Racks'), findsOneWidget);
 
           expect(
             find.bySemanticsLabel('All bike parking spots'),
+            findsOneWidget,
+          );
+          expect(
+            find.bySemanticsLabel('Secure and covered bike parking only'),
             findsOneWidget,
           );
           expect(find.bySemanticsLabel('Bike Corrals only'), findsOneWidget);
@@ -281,6 +286,47 @@ void main() {
           _contrastRatio(SpotFilterBar.selectedCorralColor, Colors.white),
           greaterThanOrEqualTo(4.5),
         );
+        expect(
+          _contrastRatio(SpotFilterBar.selectedSecureColor, Colors.white),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          _contrastRatio(
+            SpotFilterBar.lightSurfaceColor,
+            MapOverlayStyle.secureViolet,
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+        expect(
+          _contrastRatio(
+            SpotFilterBar.darkSurfaceColor,
+            MapOverlayStyle.darkSecureViolet,
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+        for (final secureFill in <Color>[
+          ParkingMapScreen.securePodColor,
+          ParkingMapScreen.secureShelterColor,
+          ParkingMapScreen.secureGarageColor,
+        ]) {
+          expect(
+            _contrastRatio(secureFill, ParkingMapScreen.clusterHaloColor),
+            greaterThanOrEqualTo(4.5),
+          );
+        }
+        for (final bucketFill in <Color>[
+          ParkingMapScreen.secureClusterSmallColor,
+          ParkingMapScreen.secureClusterMediumColor,
+          ParkingMapScreen.secureClusterLargeColor,
+        ]) {
+          expect(
+            _contrastRatio(
+              ParkingMapScreen.secureClusterCountTextColor,
+              bucketFill,
+            ),
+            greaterThanOrEqualTo(4.5),
+          );
+        }
         expect(
           _contrastRatio(
             SpotFilterBar.lightSurfaceColor,

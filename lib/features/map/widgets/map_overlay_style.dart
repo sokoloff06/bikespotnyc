@@ -44,6 +44,33 @@ class MapOverlayStyle {
   /// Softened dark-mode emerald accent (`>= 7.5:1` on [darkSurface]).
   static const Color darkCorralGreen = Color(0xFF34D399);
 
+  /// High-contrast violet (`7.11:1` vs white) for Secure & Covered parking.
+  static const Color secureViolet = Color(0xFF6D28D9);
+
+  /// Softened dark-mode violet accent (`>= 5.4:1` on [darkSurface]).
+  static const Color darkSecureViolet = Color(0xFFA78BFA);
+
+  /// Enclosed pod pin fill (`7.11:1` vs white halo).
+  static const Color securePodColor = Color(0xFF6D28D9);
+
+  /// Covered shelter pin fill (`5.70:1` vs white halo).
+  static const Color secureShelterColor = Color(0xFF7C3AED);
+
+  /// Staffed indoor garage pin fill (`9.04:1` vs white halo).
+  static const Color secureGarageColor = Color(0xFF5B21B6);
+
+  /// Soft lavender cluster fill (`< 20` secure spots).
+  static const Color secureClusterSmallColor = Color(0xFFEDE9FE);
+
+  /// Medium lavender cluster fill (`20 - 99` secure spots).
+  static const Color secureClusterMediumColor = Color(0xFFDDD6FE);
+
+  /// Larger violet-mist cluster fill (`100+` secure spots).
+  static const Color secureClusterLargeColor = Color(0xFFC4B5FD);
+
+  /// Deep indigo ink for secure cluster counts (`>= 8.5:1` on all buckets).
+  static const Color secureClusterCountTextColor = Color(0xFF1E1B4B);
+
   /// Soft coastal mint cluster fill (`< 100` spots).
   static const Color clusterSmallColor = Color(0xFFD3ECE6);
 

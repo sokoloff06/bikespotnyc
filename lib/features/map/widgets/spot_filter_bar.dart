@@ -14,6 +14,9 @@ class SpotFilterBar extends StatelessWidget {
   /// Calm sage-emerald fill for selected `Bike Corrals` (clears 4.5:1 AA).
   static const Color selectedCorralColor = MapOverlayStyle.corralGreen;
 
+  /// High-contrast violet fill for selected `Secure & Covered` (clears 4.5:1 AA).
+  static const Color selectedSecureColor = MapOverlayStyle.secureViolet;
+
   /// Soft translucent light pill surface color.
   static const Color lightSurfaceColor = MapOverlayStyle.lightSurface;
 
@@ -94,9 +97,15 @@ class _SpotFilterPill extends StatelessWidget {
 
   Color _backgroundColor() {
     if (isSelected) {
-      return filter == SpotFilter.corralsOnly
-          ? SpotFilterBar.selectedCorralColor
-          : SpotFilterBar.selectedPrimaryColor;
+      switch (filter) {
+        case SpotFilter.secureOnly:
+          return SpotFilterBar.selectedSecureColor;
+        case SpotFilter.corralsOnly:
+          return SpotFilterBar.selectedCorralColor;
+        case SpotFilter.all:
+        case SpotFilter.sidewalkRacksOnly:
+          return SpotFilterBar.selectedPrimaryColor;
+      }
     }
     return isDark
         ? SpotFilterBar.darkSurfaceColor
@@ -116,6 +125,11 @@ class _SpotFilterPill extends StatelessWidget {
     switch (filter) {
       case SpotFilter.all:
         return null;
+      case SpotFilter.secureOnly:
+        if (isSelected) return Colors.white;
+        return isDark
+            ? MapOverlayStyle.darkSecureViolet
+            : MapOverlayStyle.secureViolet;
       case SpotFilter.corralsOnly:
         if (isSelected) return Colors.white;
         return isDark
@@ -154,7 +168,14 @@ class _SpotFilterPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (dotColor != null) ...[
+          if (filter == SpotFilter.secureOnly && dotColor != null) ...[
+            Icon(
+              isIOS ? CupertinoIcons.shield_fill : Icons.shield_rounded,
+              size: 13,
+              color: dotColor,
+            ),
+            const SizedBox(width: 6),
+          ] else if (dotColor != null) ...[
             DecoratedBox(
               decoration: BoxDecoration(
                 color: dotColor,

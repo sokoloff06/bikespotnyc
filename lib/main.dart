@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bikespotnyc/core/analytics/analytics_service.dart';
 import 'package:bikespotnyc/core/config/remote_config_service.dart';
+import 'package:bikespotnyc/core/data/secure_spots_repository.dart';
 import 'package:bikespotnyc/core/data/spots_repository.dart';
 import 'package:bikespotnyc/features/att/att_prompt_service.dart';
 import 'package:bikespotnyc/features/map/parking_map_screen.dart';
@@ -53,6 +54,7 @@ Future<void> main() async {
     analytics: analyticsService,
   );
   final spotsRepository = SpotsRepository();
+  final secureSpotsRepository = SecureSpotsRepository();
   final savedSpotsRepository = SavedSpotsRepository();
   final destinationSearchService = DestinationSearchService(
     spotsRepository: spotsRepository,
@@ -77,6 +79,10 @@ Future<void> main() async {
         Provider<AttPromptService>.value(value: attPromptService),
         Provider<SpotsRepository>(
           create: (_) => spotsRepository,
+          dispose: (_, repo) => repo.dispose(),
+        ),
+        Provider<SecureSpotsRepository>(
+          create: (_) => secureSpotsRepository,
           dispose: (_, repo) => repo.dispose(),
         ),
         ChangeNotifierProvider<SavedSpotsRepository>.value(

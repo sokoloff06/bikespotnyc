@@ -3,7 +3,7 @@
 - **Slug:** `secure-parking-layer`
 - **Roadmap ID:** `DEV-P2-5` (`P2.6`)
 - **Owner / Strategist:** `product-strategist`
-- **Status:** `Ready for Full-Stack Spec/Dev — Backend Repo Confirmed (sokoloff06/bikespotnyc-cloud)`
+- **Status:** `Implemented on develop (backend ETL + storage.rules pending live deploy approval)`
 - **Target Module(s):** `sokoloff06/bikespotnyc-cloud` *(scheduled GeoJSON ETL -> Firebase Storage `/files/secure_parking.geojson`)* + `sokoloff06/bikespotnyc` (`lib/core/models/secure_spot.dart`, `lib/core/data/secure_spots_repository.dart`, `lib/features/secure_parking/`, `lib/features/map/parking_map_screen.dart`, `assets/secure_spots.geojson`)
 
 ---
@@ -86,6 +86,11 @@ Allowed `security_tier` values:
 
 ## 7. Next Steps & Verification Plan
 1. ~~Confirm backend repo decision~~ — **Done:** `sokoloff06/bikespotnyc-cloud` is cloned at `/Users/homac/bikespotnyc-cloud`, aligned on `develop`/`main`, `storage.rules` synced with production, and documented in `bikespotnyc-cloud/AGENTS.md`.
-2. Verify exact live Socrata 4x4 dataset ID for NYC DOT `Bicycle Parking Shelters`, test `w7w3-xahh.json` garage count + geocoding coverage, implement the `bikespotnyc-cloud` scheduled ETL for `/files/secure_parking.geojson`, and add its public read rule to `bikespotnyc-cloud/storage.rules`.
-3. Implement `SecureSpot`, `SecureSpotsRepository`, `assets/secure_spots.geojson`, map layer, and unit/WCAG tests.
-4. Optional Phase 2 (`P2.8`): Add Firestore + App Check (`firestore-rules-author`) for crowd-reported garage bike acceptance (`"Accepted my bike"` / `"Refused e-bike"`).
+2. ~~Verify exact live Socrata dataset IDs & implement ETL + rules~~ — **Done on `bikespotnyc-cloud` `develop` (pending live deploy approval):**
+   - **NYC DOT / JCDecaux Bicycle Parking Shelters:** `dimy-qyej.geojson` (`17` shelters, `8` bikes each).
+   - **DCWP Active Garages (Local Law 51 / § 20-327.1):** `w7w3-xahh.json` (`business_category='Garage & Parking Lot'`, `license_status='Active'`, `Bicycle Capacity > 0` = `1,407` garages; NYC Planning Labs GeoSearch fallback cached privately at `internal/secure_parking_geocode_cache.json`).
+   - **Curated Enclosed Pods:** `functions/curated_secure_hubs.json` (`9` Oonee pods & Minis).
+   - `functions/secure_parking_etl.py` + `fetch_secure_parking_daily` (`every day 09:30`, `512` MB) + `storage.rules` read-only `/files/secure_parking.geojson` validated via `firebase_validate_security_rules` (`OK: No errors detected.`) and `7/7` Python unit tests passing.
+3. ~~Implement mobile layer, bundled snapshot & tests~~ — **Done on `bikespotnyc` `develop`:** `assets/secure_spots.geojson` (`1,433` features / `877,253` bytes), `SecureSpot`, `SecureSpotsRepository` (atomic `.seed.tmp` / `.download.tmp` / `.filter.tmp` + `_inFlightSeed` dedupe + `findById`), `SpotFilter.secureOnly`, `SecureTierFilterBar`, violet Mapbox layers & tap interactions, `SecureSpotDetailsSheet`, `SecureBookingLauncher`, and `secure_layer_toggled` / `secure_hub_booking_opened` analytics (`dart analyze` clean, `127/127` Flutter tests passing).
+4. **Pending User Approval:** Promote `bikespotnyc-cloud` `develop -> main`, deploy `storage.rules` & `fetch_secure_parking_daily` (`--only storage`, `--only functions`), and seed initial `/files/secure_parking.geojson` in `bikespot-nyc` Cloud Storage.
+5. Optional Phase 2 (`P2.8`): Add Firestore + App Check (`firestore-rules-author`) for crowd-reported garage bike acceptance (`"Accepted my bike"` / `"Refused e-bike"`).
