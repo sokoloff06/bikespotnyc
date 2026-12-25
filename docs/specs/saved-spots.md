@@ -3,7 +3,7 @@
 - **Slug:** `saved-spots`
 - **Roadmap ID:** `DEV-P2-4` (`P2.4`)
 - **Owner / Strategist:** `product-strategist`
-- **Status:** `In Progress` *(Wave 3)*
+- **Status:** `Implemented on develop (Wave 3 — Phase 1)` *(merged in `b735c31`; awaiting `v1.4.0` release)*
 - **Target Module(s):** `lib/features/saved_spots/`, `lib/core/models/parking_spot.dart`, `lib/features/spot_details/widgets/spot_details_sheet.dart`, `lib/features/map/parking_map_screen.dart`
 
 ---
@@ -44,6 +44,6 @@
 ---
 
 ## 5. Verification Plan
-- [ ] `SavedSpotsRepository` unit tests cover offline JSON round-trip, ordering (newest first), deduplication, and serialized concurrent toggles.
-- [ ] `SavedSpotsSheet` widget & WCAG tests pass in light/dark mode on Android & iOS at `2.0x` text scaling.
-- [ ] `flutter_a11y_agent` review passes.
+- [x] `SavedSpotsRepository` unit tests cover offline JSON round-trip, ordering (newest first), deduplication, and serialized concurrent toggles.
+- [x] `SavedSpotsSheet` widget & WCAG tests pass in light/dark mode on Android & iOS at `2.0x` text scaling.
+- [x] `flutter_a11y_agent` review passes.

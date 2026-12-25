@@ -3,7 +3,7 @@
 - **Slug:** `destination-search`
 - **Roadmap ID:** `DEV-P2-3` (`P2.3`)
 - **Owner / Strategist:** `product-strategist`
-- **Status:** `In Progress` *(Wave 3)*
+- **Status:** `Implemented on develop (Wave 3)` *(merged in `b735c31`; awaiting `v1.4.0` release)*
 - **Target Module(s):** `lib/features/search/`, `lib/features/map/parking_map_screen.dart`, `lib/core/analytics/analytics_service.dart`, `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/kotlin/com/visokolov/bikespotnyc/MainActivity.kt`, `ios/Runner/Info.plist`, `ios/Runner/AppDelegate.swift`, `pubspec.yaml`
 
 ---
@@ -60,7 +60,7 @@
 ---
 
 ## 5. Verification Plan
-- [ ] `dart analyze` passes with zero issues.
-- [ ] Unit tests cover `SharedDestinationParser`, Mapbox Geocoding bbox URL + offline fallback, recent destinations capped at 5, and `DestinationSearchSheet` Paste button & WCAG guidelines.
-- [ ] `parking_map_screen_a11y_test.dart` verifies deterministic `Tab` order and zero overlap/overflow at `320x480` & `480x320` (`2.0x` text scale).
-- [ ] `flutter_a11y_agent` review passes.
+- [x] `dart analyze` passes with zero issues.
+- [x] Unit tests cover `SharedDestinationParser`, Mapbox Geocoding bbox URL + offline fallback, recent destinations capped at 5, and `DestinationSearchSheet` Paste button & WCAG guidelines.
+- [x] `parking_map_screen_a11y_test.dart` verifies deterministic `Tab` order and zero overlap/overflow at `320x480` & `480x320` (`2.0x` text scale).
+- [x] `flutter_a11y_agent` review passes.
