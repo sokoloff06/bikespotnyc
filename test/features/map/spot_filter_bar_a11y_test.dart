@@ -41,7 +41,7 @@ double _contrastRatio(Color a, Color b) {
 void main() {
   group('SpotFilterBar behavior & semantics', () {
     testWidgets(
-      'renders all 4 filter pills, fires onFilterSelected only on change, and updates selected semantics on Android',
+      'renders all 5 filter pills, fires onFilterSelected only on change, and updates selected semantics on Android',
       (WidgetTester tester) async {
         final semanticsHandle = tester.ensureSemantics();
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -72,7 +72,8 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('All'), findsOneWidget);
-          expect(find.text('Secure & Covered'), findsOneWidget);
+          expect(find.text('Sheltered'), findsOneWidget);
+          expect(find.text('Garages'), findsOneWidget);
           expect(find.text('Bike Corrals'), findsOneWidget);
           expect(find.text('Sidewalk Racks'), findsOneWidget);
 
@@ -81,7 +82,11 @@ void main() {
             findsOneWidget,
           );
           expect(
-            find.bySemanticsLabel('Secure and covered bike parking only'),
+            find.bySemanticsLabel('Sheltered bike parking only'),
+            findsOneWidget,
+          );
+          expect(
+            find.bySemanticsLabel('Indoor parking garages only'),
             findsOneWidget,
           );
           expect(find.bySemanticsLabel('Bike Corrals only'), findsOneWidget);
@@ -139,6 +144,8 @@ void main() {
           expect(selectedEvents, <SpotFilter>[SpotFilter.corralsOnly]);
 
           // Switching to Sidewalk Racks fires callback once and updates selected state.
+          await tester.ensureVisible(find.text('Sidewalk Racks'));
+          await tester.pumpAndSettle();
           await tester.tap(find.text('Sidewalk Racks'));
           await tester.pumpAndSettle();
           expect(selectedEvents, <SpotFilter>[
@@ -211,6 +218,8 @@ void main() {
           await tester.pumpAndSettle();
           expect(selectedEvents, <SpotFilter>[SpotFilter.corralsOnly]);
 
+          await tester.ensureVisible(find.text('Sidewalk Racks'));
+          await tester.pumpAndSettle();
           await tester.tap(find.text('Sidewalk Racks'));
           await tester.pumpAndSettle();
           expect(selectedEvents, <SpotFilter>[
@@ -279,6 +288,10 @@ void main() {
       () {
         // Filter pill text contrast (>= 4.5:1 AA).
         expect(
+          _contrastRatio(SpotFilterBar.selectedAllColor, Colors.white),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
           _contrastRatio(SpotFilterBar.selectedPrimaryColor, Colors.white),
           greaterThanOrEqualTo(4.5),
         );
@@ -289,6 +302,24 @@ void main() {
         expect(
           _contrastRatio(SpotFilterBar.selectedSecureColor, Colors.white),
           greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          _contrastRatio(SpotFilterBar.selectedGarageColor, Colors.white),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          _contrastRatio(
+            SpotFilterBar.lightSurfaceColor,
+            MapOverlayStyle.garageCopper,
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+        expect(
+          _contrastRatio(
+            SpotFilterBar.darkSurfaceColor,
+            MapOverlayStyle.darkGarageCopper,
+          ),
+          greaterThanOrEqualTo(3.0),
         );
         expect(
           _contrastRatio(
@@ -393,16 +424,44 @@ void main() {
           greaterThanOrEqualTo(4.5),
         );
 
-        // Map cluster count text (#0F172A) against all 3 calm cluster fill buckets (>= 4.5:1 AA).
-        for (final bucketFill in <Color>[
-          ParkingMapScreen.clusterSmallColor,
-          ParkingMapScreen.clusterMediumColor,
-          ParkingMapScreen.clusterLargeColor,
+        // Map cluster count text against all 5 consistent category ramps (>= 4.5:1 AA).
+        for (final (ink, fills) in <(Color, List<Color>)>[
+          (
+            ParkingMapScreen.clusterCountTextColor,
+            <Color>[
+              ParkingMapScreen.clusterSmallColor,
+              ParkingMapScreen.clusterMediumColor,
+              ParkingMapScreen.clusterLargeColor,
+            ],
+          ),
+          (
+            ParkingMapScreen.garageClusterCountTextColor,
+            <Color>[
+              ParkingMapScreen.garageClusterSmallColor,
+              ParkingMapScreen.garageClusterMediumColor,
+              ParkingMapScreen.garageClusterLargeColor,
+            ],
+          ),
+          (
+            ParkingMapScreen.corralClusterCountTextColor,
+            <Color>[
+              ParkingMapScreen.corralClusterSmallColor,
+              ParkingMapScreen.corralClusterMediumColor,
+              ParkingMapScreen.corralClusterLargeColor,
+            ],
+          ),
+          (
+            ParkingMapScreen.rackClusterCountTextColor,
+            <Color>[
+              ParkingMapScreen.rackClusterSmallColor,
+              ParkingMapScreen.rackClusterMediumColor,
+              ParkingMapScreen.rackClusterLargeColor,
+            ],
+          ),
         ]) {
-          expect(
-            _contrastRatio(ParkingMapScreen.clusterCountTextColor, bucketFill),
-            greaterThanOrEqualTo(4.5),
-          );
+          for (final bucketFill in fills) {
+            expect(_contrastRatio(ink, bucketFill), greaterThanOrEqualTo(4.5));
+          }
         }
 
         // Zoom controls, AdaptiveFab, and StatusBanner surfaces & secondary text contrast.

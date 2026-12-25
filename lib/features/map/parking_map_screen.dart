@@ -27,6 +27,8 @@ import 'package:bikespotnyc/features/secure_parking/widgets/secure_tier_filter_b
 import 'package:bikespotnyc/features/spot_details/spot_directions_launcher.dart';
 import 'package:bikespotnyc/features/spot_details/street_view_launcher.dart';
 import 'package:bikespotnyc/features/spot_details/widgets/spot_details_sheet.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' hide Element;
@@ -69,21 +71,69 @@ class ParkingMapScreen extends StatefulWidget {
   /// Deep violet fill for staffed Local Law 51 garage pins.
   static const Color secureGarageColor = MapOverlayStyle.secureGarageColor;
 
-  /// Soft lavender cluster fill (`< 20` secure spots).
+  /// Soft lavender cluster fill (`< 5` sheltered spots).
   static const Color secureClusterSmallColor =
       MapOverlayStyle.secureClusterSmallColor;
 
-  /// Medium lavender cluster fill (`20 - 99` secure spots).
+  /// Medium lavender cluster fill (`5 - 14` sheltered spots).
   static const Color secureClusterMediumColor =
       MapOverlayStyle.secureClusterMediumColor;
 
-  /// Large violet-mist cluster fill (`100+` secure spots).
+  /// Large violet-mist cluster fill (`15+` sheltered spots).
   static const Color secureClusterLargeColor =
       MapOverlayStyle.secureClusterLargeColor;
 
-  /// Deep indigo ink applied to secure cluster count labels (`>= 8.5:1`).
+  /// Deep indigo ink applied to sheltered cluster count labels (`>= 9.4:1`).
   static const Color secureClusterCountTextColor =
       MapOverlayStyle.secureClusterCountTextColor;
+
+  /// Soft peach cluster fill (`< 20` garages).
+  static const Color garageClusterSmallColor =
+      MapOverlayStyle.garageClusterSmallColor;
+
+  /// Medium peach cluster fill (`20 - 99` garages).
+  static const Color garageClusterMediumColor =
+      MapOverlayStyle.garageClusterMediumColor;
+
+  /// Large copper-tint cluster fill (`100+` garages).
+  static const Color garageClusterLargeColor =
+      MapOverlayStyle.garageClusterLargeColor;
+
+  /// Deep espresso ink applied to garage cluster count labels (`>= 9.7:1`).
+  static const Color garageClusterCountTextColor =
+      MapOverlayStyle.garageClusterCountTextColor;
+
+  /// Soft emerald-mint cluster fill (`< 20` Bike Corrals).
+  static const Color corralClusterSmallColor =
+      MapOverlayStyle.corralClusterSmallColor;
+
+  /// Medium emerald-mint cluster fill (`20 - 99` Bike Corrals).
+  static const Color corralClusterMediumColor =
+      MapOverlayStyle.corralClusterMediumColor;
+
+  /// Large emerald cluster fill (`100+` Bike Corrals).
+  static const Color corralClusterLargeColor =
+      MapOverlayStyle.corralClusterLargeColor;
+
+  /// Deep forest ink applied to Bike Corral cluster count labels (`>= 6.3:1`).
+  static const Color corralClusterCountTextColor =
+      MapOverlayStyle.corralClusterCountTextColor;
+
+  /// Soft sky-blue cluster fill (`< 100` Sidewalk Racks).
+  static const Color rackClusterSmallColor =
+      MapOverlayStyle.rackClusterSmallColor;
+
+  /// Medium sky-blue cluster fill (`100 - 749` Sidewalk Racks).
+  static const Color rackClusterMediumColor =
+      MapOverlayStyle.rackClusterMediumColor;
+
+  /// Large cornflower-blue cluster fill (`750+` Sidewalk Racks).
+  static const Color rackClusterLargeColor =
+      MapOverlayStyle.rackClusterLargeColor;
+
+  /// Deep slate ink applied to Sidewalk Rack cluster count labels (`>= 9.8:1`).
+  static const Color rackClusterCountTextColor =
+      MapOverlayStyle.rackClusterCountTextColor;
 
   /// Resolves the Mapbox style URI for the given platform [brightness].
   static String styleUriForBrightness(Brightness brightness) {
@@ -115,6 +165,10 @@ class ParkingMapScreen extends StatefulWidget {
 
   /// Initial loading overlay state (overridable for widget testing).
   final bool initialLoading;
+
+  /// Initial non-blocking filter loading pill state (for widget testing).
+  @visibleForTesting
+  final bool initialFilterLoading;
 
   /// Whether to skip native platform SDK/location setup (for widget tests).
   final bool skipPlatformInit;
@@ -159,6 +213,7 @@ class ParkingMapScreen extends StatefulWidget {
     this.destinationSearchService,
     this.mapWidgetBuilder,
     this.initialLoading = true,
+    this.initialFilterLoading = false,
     this.skipPlatformInit = false,
     this.initialSelectedSpot,
     this.initialSelectedSecureSpot,
@@ -247,7 +302,14 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
   Future<void>? _installingLayersFuture;
   bool _initialCameraVerified = false;
   Timer? _styleLoadFallbackTimer;
+  Timer? _renderFallbackTimer;
   late bool _isLoading;
+  late bool _isFilteringSpots;
+  String _filterLoadingLabel = 'Updating spots…';
+  bool _sourceUpdatesInFlight = false;
+  final Set<String> _pendingSourceIds = <String>{};
+  String? _lastAppliedSpotsUri;
+  String? _lastAppliedSecureUri;
   DateTime? _lastSyncCheckAt;
   StreamSubscription<Position>? _positionStreamSubscription;
   StreamSubscription<String>? _spotsUpdatedSubscription;
@@ -261,6 +323,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _isLoading = widget.initialLoading;
+    _isFilteringSpots = widget.initialFilterLoading;
     _activeFilter = widget.initialFilter;
     _selectedSpot = widget.initialSelectedSpot;
     _selectedSecureSpot = widget.initialSelectedSecureSpot;
@@ -364,6 +427,8 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
     WidgetsBinding.instance.removeObserver(this);
     _styleLoadFallbackTimer?.cancel();
     _styleLoadFallbackTimer = null;
+    _renderFallbackTimer?.cancel();
+    _renderFallbackTimer = null;
     _statusBannerTimer?.cancel();
     _statusBannerTimer = null;
     _spotsUpdatedSubscription?.cancel();
@@ -669,12 +734,21 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
     }
     if (!mounted) return;
     if (secureMatch != null) {
-      if (!_activeFilter.isSecureOverlay) {
-        await _onFilterSelected(SpotFilter.secureOnly);
+      if (secureMatch.securityTier == SecurityTier.staffedGarage) {
+        if (_activeFilter != SpotFilter.garagesOnly) {
+          await _onFilterSelected(SpotFilter.garagesOnly);
+        }
+      } else if (_activeFilter != SpotFilter.all &&
+          _activeFilter != SpotFilter.shelteredOnly) {
+        await _onFilterSelected(SpotFilter.shelteredOnly);
+      } else if (_activeFilter == SpotFilter.shelteredOnly &&
+          _activeSecureTier != null &&
+          _activeSecureTier != secureMatch.securityTier) {
+        await _onSecureTierSelected(null);
       }
       _selectSecureSpot(secureMatch);
     } else {
-      if (_activeFilter.isSecureOverlay) {
+      if (_activeFilter.isSecureOnlyOverlay) {
         await _onFilterSelected(SpotFilter.all);
       }
       _selectSpot(spot);
@@ -949,43 +1023,331 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
     }
   }
 
+  List<Object> _regularClusterColorExpression(SpotFilter filter) {
+    switch (filter) {
+      case SpotFilter.corralsOnly:
+        return <Object>[
+          'step',
+          <Object>['get', 'point_count'],
+          '#D1FAE5',
+          20,
+          '#A7F3D0',
+          100,
+          '#6EE7B7',
+        ];
+      case SpotFilter.sidewalkRacksOnly:
+        return <Object>[
+          'step',
+          <Object>['get', 'point_count'],
+          '#DBEAFE',
+          100,
+          '#BFDBFE',
+          750,
+          '#93C5FD',
+        ];
+      case SpotFilter.all:
+      case SpotFilter.shelteredOnly:
+      case SpotFilter.garagesOnly:
+        return <Object>[
+          'step',
+          <Object>['get', 'point_count'],
+          '#E2E8F0',
+          100,
+          '#CBD5E1',
+          750,
+          '#94A3B8',
+        ];
+    }
+  }
+
+  Color _regularClusterTextColor(SpotFilter filter) {
+    switch (filter) {
+      case SpotFilter.corralsOnly:
+        return ParkingMapScreen.corralClusterCountTextColor;
+      case SpotFilter.sidewalkRacksOnly:
+        return ParkingMapScreen.rackClusterCountTextColor;
+      case SpotFilter.all:
+      case SpotFilter.shelteredOnly:
+      case SpotFilter.garagesOnly:
+        return ParkingMapScreen.clusterCountTextColor;
+    }
+  }
+
+  List<Object> _secureClusterColorExpression(SpotFilter filter) {
+    if (filter == SpotFilter.garagesOnly) {
+      return <Object>[
+        'step',
+        <Object>['get', 'point_count'],
+        '#FFEDD5',
+        20,
+        '#FED7AA',
+        100,
+        '#FDBA74',
+      ];
+    }
+    return <Object>[
+      'step',
+      <Object>['get', 'point_count'],
+      '#EDE9FE',
+      5,
+      '#DDD6FE',
+      15,
+      '#C4B5FD',
+    ];
+  }
+
+  Color _secureClusterTextColor(SpotFilter filter) {
+    if (filter == SpotFilter.garagesOnly) {
+      return ParkingMapScreen.garageClusterCountTextColor;
+    }
+    return ParkingMapScreen.secureClusterCountTextColor;
+  }
+
+  Color _filterAccentColor(SpotFilter filter, {required bool isDark}) {
+    switch (filter) {
+      case SpotFilter.all:
+        return isDark
+            ? MapOverlayStyle.darkForeground
+            : MapOverlayStyle.allSlate;
+      case SpotFilter.shelteredOnly:
+        return isDark
+            ? MapOverlayStyle.darkSecureViolet
+            : MapOverlayStyle.secureViolet;
+      case SpotFilter.garagesOnly:
+        return isDark
+            ? MapOverlayStyle.darkGarageCopper
+            : MapOverlayStyle.garageCopper;
+      case SpotFilter.corralsOnly:
+        return isDark
+            ? MapOverlayStyle.darkCorralGreen
+            : MapOverlayStyle.corralGreen;
+      case SpotFilter.sidewalkRacksOnly:
+        return isDark
+            ? MapOverlayStyle.darkAccentBlue
+            : MapOverlayStyle.brandBlue;
+    }
+  }
+
+  String _filterLoadingText(SpotFilter filter, {SecurityTier? tier}) {
+    switch (filter) {
+      case SpotFilter.all:
+        return 'Loading spots…';
+      case SpotFilter.shelteredOnly:
+        if (tier == SecurityTier.enclosedPod) return 'Loading Pods…';
+        if (tier == SecurityTier.coveredShelter) return 'Loading Shelters…';
+        return 'Loading Sheltered…';
+      case SpotFilter.garagesOnly:
+        return 'Loading Garages…';
+      case SpotFilter.corralsOnly:
+        return 'Loading Bike Corrals…';
+      case SpotFilter.sidewalkRacksOnly:
+        return 'Loading Sidewalk Racks…';
+    }
+  }
+
+  void _beginFilteringIndicator(String label) {
+    _renderFallbackTimer?.cancel();
+    _renderFallbackTimer = null;
+    if (!mounted) return;
+    if (!_isFilteringSpots || _filterLoadingLabel != label) {
+      setState(() {
+        _isFilteringSpots = true;
+        _filterLoadingLabel = label;
+      });
+    }
+  }
+
+  void _scheduleRenderFallback({required Duration timeout}) {
+    _renderFallbackTimer?.cancel();
+    _renderFallbackTimer = Timer(timeout, () {
+      _renderFallbackTimer = null;
+      _pendingSourceIds.clear();
+      _completePendingRender();
+    });
+  }
+
+  void _completePendingRender() {
+    if (_sourceUpdatesInFlight || _pendingSourceIds.isNotEmpty) return;
+    _renderFallbackTimer?.cancel();
+    _renderFallbackTimer = null;
+    if (!mounted) return;
+    if (_isLoading || _isFilteringSpots) {
+      setState(() {
+        _isLoading = false;
+        _isFilteringSpots = false;
+      });
+    }
+  }
+
+  Future<void> _applyRegularClusterStyle(
+    mapbox.MapboxMap map,
+    SpotFilter filter,
+  ) async {
+    try {
+      if (await map.styleLayerExists(_spotsClusterLayerId)) {
+        await map.setStyleLayerProperty(
+          _spotsClusterLayerId,
+          'circle-color',
+          _regularClusterColorExpression(filter),
+        );
+      }
+      if (await map.styleLayerExists(_spotsCountLayerId)) {
+        await map.setStyleLayerProperty(
+          _spotsCountLayerId,
+          'text-color',
+          _regularClusterTextColor(filter).toARGB32(),
+        );
+      }
+    } catch (error) {
+      debugPrint('Error styling regular cluster layer: $error');
+    }
+  }
+
+  Future<void> _applySecureClusterStyle(
+    mapbox.MapboxMap map,
+    SpotFilter filter,
+  ) async {
+    try {
+      if (await map.styleLayerExists(_secureSpotsClusterLayerId)) {
+        await map.setStyleLayerProperty(
+          _secureSpotsClusterLayerId,
+          'circle-color',
+          _secureClusterColorExpression(filter),
+        );
+      }
+      if (await map.styleLayerExists(_secureSpotsCountLayerId)) {
+        await map.setStyleLayerProperty(
+          _secureSpotsCountLayerId,
+          'text-color',
+          _secureClusterTextColor(filter).toARGB32(),
+        );
+      }
+    } catch (error) {
+      debugPrint('Error styling secure cluster layer: $error');
+    }
+  }
+
+  Future<String> _secureUriForActiveFilter(
+    SpotFilter filter, {
+    SecurityTier? tier,
+  }) {
+    if (filter == SpotFilter.garagesOnly) {
+      return _secureSpotsRepository.getGeoJsonUriForTier(
+        SecurityTier.staffedGarage,
+      );
+    }
+    return _secureSpotsRepository.getGeoJsonUriForSheltered(
+      subTier: filter == SpotFilter.shelteredOnly ? tier : null,
+    );
+  }
+
   Future<void> _onFilterSelected(SpotFilter filter) async {
     if (filter == _activeFilter) return;
     final previousFilter = _activeFilter;
+    final previousSecureTier = _activeSecureTier;
     setState(() {
       _activeFilter = filter;
-      if (filter.isSecureOverlay) {
+      if (filter.isSecureOnlyOverlay) {
         _selectedSpot = null;
-      } else {
+      } else if (filter == SpotFilter.corralsOnly ||
+          filter == SpotFilter.sidewalkRacksOnly) {
+        _selectedSecureSpot = null;
+      } else if (_selectedSecureSpot?.securityTier ==
+          SecurityTier.staffedGarage) {
         _selectedSecureSpot = null;
       }
       _detailsSheetHeight = 0.0;
     });
     unawaited(_analyticsService.logMapFilterChanged(filter: filter.wireValue));
-    if (filter.isSecureOverlay) {
+
+    if (filter == SpotFilter.shelteredOnly) {
       unawaited(
         _analyticsService.logSecureLayerToggled(
           enabled: true,
-          tierFilter: _activeSecureTier?.wireValue ?? 'all',
+          tierFilter: _activeSecureTier?.wireValue ?? 'sheltered',
         ),
       );
-      unawaited(_updateSelectedSpotHighlight(null));
-      await _setLayerGroupVisibility(showSecure: true);
-      await _applySecureTierToMap(_activeSecureTier);
-      return;
-    }
-
-    if (previousFilter.isSecureOverlay) {
+    } else if (filter == SpotFilter.garagesOnly) {
+      unawaited(
+        _analyticsService.logSecureLayerToggled(
+          enabled: true,
+          tierFilter: SecurityTier.staffedGarage.wireValue,
+        ),
+      );
+    } else if (previousFilter.isSecureOnlyOverlay) {
       unawaited(
         _analyticsService.logSecureLayerToggled(
           enabled: false,
-          tierFilter: _activeSecureTier?.wireValue ?? 'all',
+          tierFilter: previousFilter == SpotFilter.garagesOnly
+              ? SecurityTier.staffedGarage.wireValue
+              : (previousSecureTier?.wireValue ?? 'sheltered'),
         ),
       );
+    }
+
+    if (!filter.showsRegularLayer) {
+      unawaited(_updateSelectedSpotHighlight(null));
+    }
+    if (!filter.showsSecureLayer ||
+        (filter == SpotFilter.all &&
+            _selectedSecureSpot?.securityTier == SecurityTier.staffedGarage)) {
       unawaited(_updateSelectedSecureSpotHighlight(null));
     }
-    await _setLayerGroupVisibility(showSecure: false);
-    await _applyFilterToMap(filter);
+
+    final map = _mapboxMap;
+    final showRegular = filter.showsRegularLayer;
+    final showSecure = filter.showsSecureLayer;
+
+    _sourceUpdatesInFlight = true;
+    var scheduledSourceRender = false;
+    if (map != null) {
+      _beginFilteringIndicator(
+        _filterLoadingText(filter, tier: _activeSecureTier),
+      );
+    }
+
+    try {
+      await _setLayerGroupVisibility(
+        showRegular: showRegular,
+        showSecure: showSecure,
+      );
+      if (!mounted || _activeFilter != filter) return;
+      if (map != null) {
+        if (showRegular) {
+          await _applyRegularClusterStyle(map, filter);
+        }
+        if (showSecure) {
+          await _applySecureClusterStyle(map, filter);
+        }
+      }
+      if (!mounted || _activeFilter != filter) return;
+
+      if (showRegular) {
+        final didUpdateRegular = await _applyFilterToMap(
+          filter,
+          manageIndicator: false,
+        );
+        scheduledSourceRender = scheduledSourceRender || didUpdateRegular;
+      }
+      if (!mounted || _activeFilter != filter) return;
+
+      if (showSecure) {
+        final didUpdateSecure = await _applySecureSliceToMap(
+          filter,
+          tier: _activeSecureTier,
+          manageIndicator: false,
+        );
+        scheduledSourceRender = scheduledSourceRender || didUpdateSecure;
+      }
+    } finally {
+      _sourceUpdatesInFlight = false;
+      if (scheduledSourceRender && _mapboxMap != null) {
+        _scheduleRenderFallback(timeout: const Duration(milliseconds: 4000));
+      } else {
+        _pendingSourceIds.clear();
+        _completePendingRender();
+      }
+    }
   }
 
   Future<void> _onSecureTierSelected(SecurityTier? tier) async {
@@ -996,16 +1358,21 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
     unawaited(
       _analyticsService.logSecureLayerToggled(
         enabled: true,
-        tierFilter: tier?.wireValue ?? 'all',
+        tierFilter: tier?.wireValue ?? 'sheltered',
       ),
     );
-    await _applySecureTierToMap(tier);
+    if (_activeFilter == SpotFilter.shelteredOnly) {
+      await _applySecureSliceToMap(SpotFilter.shelteredOnly, tier: tier);
+    }
   }
 
-  Future<void> _setLayerGroupVisibility({required bool showSecure}) async {
+  Future<void> _setLayerGroupVisibility({
+    required bool showRegular,
+    required bool showSecure,
+  }) async {
     final map = _mapboxMap;
     if (!mounted || map == null) return;
-    final regularVisibility = showSecure ? 'none' : 'visible';
+    final regularVisibility = showRegular ? 'visible' : 'none';
     final secureVisibility = showSecure ? 'visible' : 'none';
     for (final layerId in <String>[
       _spotsClusterLayerId,
@@ -1043,31 +1410,69 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
     }
   }
 
-  Future<void> _applySecureTierToMap(SecurityTier? tier) async {
+  Future<bool> _applySecureSliceToMap(
+    SpotFilter filter, {
+    SecurityTier? tier,
+    bool manageIndicator = true,
+  }) async {
     final requestToken = ++_secureFilterRequestToken;
+    final effectiveTier = filter == SpotFilter.shelteredOnly ? tier : null;
+    if (manageIndicator) {
+      _sourceUpdatesInFlight = true;
+      if (_mapboxMap != null) {
+        _beginFilteringIndicator(
+          _filterLoadingText(filter, tier: effectiveTier),
+        );
+      }
+    }
+    var updatedSource = false;
     try {
-      final rawUri = await _secureSpotsRepository.getGeoJsonUriForTier(tier);
+      final rawUri = await _secureUriForActiveFilter(
+        filter,
+        tier: effectiveTier,
+      );
       final uri = await _resolveMapSourceUri(rawUri);
       final map = _mapboxMap;
       if (!mounted ||
           map == null ||
           requestToken != _secureFilterRequestToken ||
-          _activeSecureTier != tier) {
-        return;
+          _activeFilter != filter ||
+          (filter == SpotFilter.shelteredOnly &&
+              _activeSecureTier != effectiveTier)) {
+        return false;
+      }
+      if (uri == _lastAppliedSecureUri) {
+        return false;
       }
       if (await map.styleSourceExists(_secureSpotsSourceId)) {
+        _lastAppliedSecureUri = uri;
+        _pendingSourceIds.add(_secureSpotsSourceId);
+        updatedSource = true;
         await map.setStyleSourceProperty(_secureSpotsSourceId, 'data', uri);
       }
+      return updatedSource;
     } catch (error) {
+      _pendingSourceIds.remove(_secureSpotsSourceId);
       debugPrint(
-        'Error applying secure parking tier ${tier?.wireValue ?? 'all'}: $error',
+        'Error applying secure parking filter ${filter.wireValue}/${effectiveTier?.wireValue ?? 'sheltered'}: $error',
       );
       if (mounted &&
           requestToken == _secureFilterRequestToken &&
-          _activeSecureTier == tier) {
+          _activeFilter == filter) {
         _showStatusMessage(
-          'Unable to update secure parking filter. Please try again.',
+          'Unable to update sheltered/garage filter. Please try again.',
         );
+      }
+      return false;
+    } finally {
+      if (manageIndicator) {
+        _sourceUpdatesInFlight = false;
+        if (updatedSource && _mapboxMap != null) {
+          _scheduleRenderFallback(timeout: const Duration(milliseconds: 4000));
+        } else {
+          _pendingSourceIds.remove(_secureSpotsSourceId);
+          _completePendingRender();
+        }
       }
     }
   }
@@ -1079,8 +1484,18 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
     return _localGeoJsonServer.resolveFileUri(uri);
   }
 
-  Future<void> _applyFilterToMap(SpotFilter filter) async {
+  Future<bool> _applyFilterToMap(
+    SpotFilter filter, {
+    bool manageIndicator = true,
+  }) async {
     final requestToken = ++_filterRequestToken;
+    if (manageIndicator) {
+      _sourceUpdatesInFlight = true;
+      if (_mapboxMap != null) {
+        _beginFilteringIndicator(_filterLoadingText(filter));
+      }
+    }
+    var updatedSource = false;
     try {
       final rawUri = await _spotsRepository.getGeoJsonUriForFilter(filter);
       final uri = await _resolveMapSourceUri(rawUri);
@@ -1089,10 +1504,20 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
           map == null ||
           requestToken != _filterRequestToken ||
           _activeFilter != filter) {
-        return;
+        return false;
       }
-      await map.setStyleSourceProperty(_spotsSourceId, 'data', uri);
+      if (uri == _lastAppliedSpotsUri) {
+        return false;
+      }
+      if (await map.styleSourceExists(_spotsSourceId)) {
+        _lastAppliedSpotsUri = uri;
+        _pendingSourceIds.add(_spotsSourceId);
+        updatedSource = true;
+        await map.setStyleSourceProperty(_spotsSourceId, 'data', uri);
+      }
+      return updatedSource;
     } catch (error) {
+      _pendingSourceIds.remove(_spotsSourceId);
       debugPrint('Error applying spot filter ${filter.wireValue}: $error');
       if (mounted &&
           requestToken == _filterRequestToken &&
@@ -1101,18 +1526,38 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
           'Unable to update bike parking filter. Please try again.',
         );
       }
+      return false;
+    } finally {
+      if (manageIndicator) {
+        _sourceUpdatesInFlight = false;
+        if (updatedSource && _mapboxMap != null) {
+          _scheduleRenderFallback(timeout: const Duration(milliseconds: 4000));
+        } else {
+          _pendingSourceIds.remove(_spotsSourceId);
+          _completePendingRender();
+        }
+      }
     }
   }
 
   Future<void> _reloadStyle(String styleUri) async {
     final map = _mapboxMap;
     if (!mounted || map == null) return;
+    _lastAppliedSpotsUri = null;
+    _lastAppliedSecureUri = null;
+    _pendingSourceIds.clear();
+    if (mounted && !_isLoading) {
+      setState(() {
+        _isLoading = true;
+      });
+    }
     try {
       await map.loadStyleURI(styleUri);
       if (!mounted || _mapboxMap == null) return;
       await _installSpotsLayersIfNeeded();
     } catch (error) {
       debugPrint('Error reloading map style: $error');
+      _completePendingRender();
     }
   }
 
@@ -1175,8 +1620,10 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
       final map = _mapboxMap;
       if (!mounted || map == null) return;
       final activeFilter = _activeFilter;
-      if (activeFilter.isSecureOverlay) return;
+      if (!activeFilter.showsRegularLayer) return;
       final requestToken = ++_filterRequestToken;
+      _sourceUpdatesInFlight = true;
+      var updatedSource = false;
       try {
         final rawUriToApply = activeFilter == SpotFilter.all
             ? updatedUri
@@ -1189,37 +1636,62 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
             _activeFilter != activeFilter) {
           return;
         }
-        await currentMap.setStyleSourceProperty(
-          _spotsSourceId,
-          'data',
-          uriToApply,
-        );
+        if (await currentMap.styleSourceExists(_spotsSourceId)) {
+          _beginFilteringIndicator('Refreshing spots…');
+          _lastAppliedSpotsUri = uriToApply;
+          _pendingSourceIds.add(_spotsSourceId);
+          updatedSource = true;
+          await currentMap.setStyleSourceProperty(
+            _spotsSourceId,
+            'data',
+            uriToApply,
+          );
+        }
       } catch (error) {
+        _pendingSourceIds.remove(_spotsSourceId);
         debugPrint('Error updating spots GeoJSON source: $error');
+      } finally {
+        _sourceUpdatesInFlight = false;
+        if (updatedSource && _mapboxMap != null) {
+          _scheduleRenderFallback(timeout: const Duration(milliseconds: 4000));
+        } else {
+          _completePendingRender();
+        }
       }
     });
 
     await _secureSpotsUpdatedSubscription?.cancel();
     _secureSpotsUpdatedSubscription = _secureSpotsRepository
         .onSecureSpotsUpdated
-        .listen((updatedUri) async {
+        .listen((_) async {
           final map = _mapboxMap;
           if (!mounted || map == null) return;
+          final activeFilter = _activeFilter;
           final activeTier = _activeSecureTier;
+          if (!activeFilter.showsSecureLayer) return;
           final requestToken = ++_secureFilterRequestToken;
+          _sourceUpdatesInFlight = true;
+          var updatedSource = false;
           try {
-            final rawUriToApply = activeTier == null
-                ? updatedUri
-                : await _secureSpotsRepository.getGeoJsonUriForTier(activeTier);
+            final rawUriToApply = await _secureUriForActiveFilter(
+              activeFilter,
+              tier: activeTier,
+            );
             final uriToApply = await _resolveMapSourceUri(rawUriToApply);
             final currentMap = _mapboxMap;
             if (!mounted ||
                 currentMap == null ||
                 requestToken != _secureFilterRequestToken ||
-                _activeSecureTier != activeTier) {
+                _activeFilter != activeFilter ||
+                (activeFilter == SpotFilter.shelteredOnly &&
+                    _activeSecureTier != activeTier)) {
               return;
             }
             if (await currentMap.styleSourceExists(_secureSpotsSourceId)) {
+              _beginFilteringIndicator('Refreshing spots…');
+              _lastAppliedSecureUri = uriToApply;
+              _pendingSourceIds.add(_secureSpotsSourceId);
+              updatedSource = true;
               await currentMap.setStyleSourceProperty(
                 _secureSpotsSourceId,
                 'data',
@@ -1227,7 +1699,17 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
               );
             }
           } catch (error) {
+            _pendingSourceIds.remove(_secureSpotsSourceId);
             debugPrint('Error updating secure spots GeoJSON source: $error');
+          } finally {
+            _sourceUpdatesInFlight = false;
+            if (updatedSource && _mapboxMap != null) {
+              _scheduleRenderFallback(
+                timeout: const Duration(milliseconds: 4000),
+              );
+            } else {
+              _completePendingRender();
+            }
           }
         });
 
@@ -1284,259 +1766,259 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
     }
 
     final initialFilter = _activeFilter;
-    final showSecure = initialFilter.isSecureOverlay;
-    final regularFilter = showSecure ? SpotFilter.all : initialFilter;
-    final regularVisibility = showSecure
-        ? mapbox.Visibility.NONE
-        : mapbox.Visibility.VISIBLE;
+    final showRegular = initialFilter.showsRegularLayer;
+    final showSecure = initialFilter.showsSecureLayer;
+    final regularFilter = showRegular ? initialFilter : SpotFilter.all;
+    final regularVisibility = showRegular
+        ? mapbox.Visibility.VISIBLE
+        : mapbox.Visibility.NONE;
     final secureVisibility = showSecure
         ? mapbox.Visibility.VISIBLE
         : mapbox.Visibility.NONE;
-    final rawInitialUri = await _spotsRepository.getGeoJsonUriForFilter(
-      regularFilter,
-    );
-    final initialUri = await _resolveMapSourceUri(rawInitialUri);
-    if (!mounted || _mapboxMap == null) return;
-
+    _lastAppliedSpotsUri = null;
+    _lastAppliedSecureUri = null;
+    _pendingSourceIds.clear();
+    _sourceUpdatesInFlight = true;
     try {
-      if (await map.styleSourceExists(_spotsSourceId)) {
-        if (mounted && _isLoading) {
-          setState(() {
-            _isLoading = false;
-          });
-        }
-        return;
-      }
-    } catch (_) {}
-
-    await map.addSource(
-      mapbox.GeoJsonSource(
-        id: _spotsSourceId,
-        data: initialUri,
-        cluster: true,
-        clusterRadius: 54,
-      ),
-    );
-    if (!mounted || _mapboxMap == null) return;
-
-    await map.addLayer(
-      mapbox.CircleLayer(
-        id: _spotsClusterLayerId,
-        sourceId: _spotsSourceId,
-        filter: ['has', 'point_count'],
-        circleColorExpression: [
-          'step',
-          ['get', 'point_count'],
-          '#D3ECE6',
-          100,
-          '#9BD2CB',
-          750,
-          '#6FB3C8',
-        ],
-        circleRadiusExpression: [
-          'step',
-          ['get', 'point_count'],
-          17.0,
-          100,
-          22.0,
-          750,
-          27.0,
-        ],
-        circleOpacity: 0.90,
-        circleStrokeWidth: 2.0,
-        circleStrokeColor: ParkingMapScreen.clusterHaloColor.toARGB32(),
-        circleStrokeOpacity: 0.92,
-        visibility: regularVisibility,
-      ),
-    );
-    if (!mounted || _mapboxMap == null) return;
-
-    await map.addLayer(
-      mapbox.SymbolLayer(
-        id: _spotsCountLayerId,
-        sourceId: _spotsSourceId,
-        filter: ['has', 'point_count'],
-        textFieldExpression: ['get', 'point_count_abbreviated'],
-        textFont: ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
-        textSize: 12.5,
-        textColor: ParkingMapScreen.clusterCountTextColor.toARGB32(),
-        visibility: regularVisibility,
-      ),
-    );
-    if (!mounted || _mapboxMap == null) return;
-
-    final selectedSiteId = _selectedSpot?.siteId;
-    await map.addLayer(
-      mapbox.CircleLayer(
-        id: _spotsSinglesLayerId,
-        sourceId: _spotsSourceId,
-        filter: [
-          '!',
-          ['has', 'point_count'],
-        ],
-        circleColorExpression: [
-          'case',
-          _isBikeCorralExpression,
-          '#13795B',
-          '#1E63B5',
-        ],
-        circleRadiusExpression: _singlesRadiusExpression(selectedSiteId),
-        circleOpacity: 0.93,
-        circleStrokeWidth: selectedSiteId == null ? 2.0 : null,
-        circleStrokeWidthExpression: selectedSiteId == null
-            ? null
-            : (_singlesStrokeWidthProperty(selectedSiteId) as List<Object>),
-        circleStrokeColor: Colors.white.toARGB32(),
-        circleStrokeOpacity: 0.95,
-        visibility: regularVisibility,
-      ),
-    );
-    if (!mounted || _mapboxMap == null) return;
-
-    try {
-      final rawSecureUri = await _secureSpotsRepository.getGeoJsonUriForTier(
-        _activeSecureTier,
+      final rawInitialUri = await _spotsRepository.getGeoJsonUriForFilter(
+        regularFilter,
       );
-      final secureUri = await _resolveMapSourceUri(rawSecureUri);
+      final initialUri = await _resolveMapSourceUri(rawInitialUri);
       if (!mounted || _mapboxMap == null) return;
+
+      try {
+        if (await map.styleSourceExists(_spotsSourceId)) {
+          _sourceUpdatesInFlight = false;
+          _completePendingRender();
+          return;
+        }
+      } catch (_) {}
 
       await map.addSource(
         mapbox.GeoJsonSource(
-          id: _secureSpotsSourceId,
-          data: secureUri,
+          id: _spotsSourceId,
+          data: initialUri,
           cluster: true,
-          clusterRadius: 44,
-          clusterMaxZoom: 13,
+          clusterRadius: 54,
         ),
       );
+      _lastAppliedSpotsUri = initialUri;
+      if (showRegular) {
+        _pendingSourceIds.add(_spotsSourceId);
+      }
+      if (!mounted || _mapboxMap == null) return;
+
       await map.addLayer(
         mapbox.CircleLayer(
-          id: _secureSpotsClusterLayerId,
-          sourceId: _secureSpotsSourceId,
+          id: _spotsClusterLayerId,
+          sourceId: _spotsSourceId,
           filter: ['has', 'point_count'],
-          circleColorExpression: [
-            'step',
-            ['get', 'point_count'],
-            '#EDE9FE',
-            20,
-            '#DDD6FE',
-            100,
-            '#C4B5FD',
-          ],
+          circleColorExpression: _regularClusterColorExpression(regularFilter),
           circleRadiusExpression: [
             'step',
             ['get', 'point_count'],
             17.0,
-            20,
-            22.0,
             100,
+            22.0,
+            750,
             27.0,
           ],
-          circleOpacity: 0.92,
+          circleOpacity: 0.90,
           circleStrokeWidth: 2.0,
           circleStrokeColor: ParkingMapScreen.clusterHaloColor.toARGB32(),
-          circleStrokeOpacity: 0.95,
-          visibility: secureVisibility,
+          circleStrokeOpacity: 0.92,
+          visibility: regularVisibility,
         ),
       );
+      if (!mounted || _mapboxMap == null) return;
+
       await map.addLayer(
         mapbox.SymbolLayer(
-          id: _secureSpotsCountLayerId,
-          sourceId: _secureSpotsSourceId,
+          id: _spotsCountLayerId,
+          sourceId: _spotsSourceId,
           filter: ['has', 'point_count'],
           textFieldExpression: ['get', 'point_count_abbreviated'],
           textFont: ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
           textSize: 12.5,
-          textColor: ParkingMapScreen.secureClusterCountTextColor.toARGB32(),
-          visibility: secureVisibility,
+          textColor: _regularClusterTextColor(regularFilter).toARGB32(),
+          visibility: regularVisibility,
         ),
       );
-      final selectedSecureId = _selectedSecureSpot?.secureId;
+      if (!mounted || _mapboxMap == null) return;
+
+      final selectedSiteId = _selectedSpot?.siteId;
       await map.addLayer(
         mapbox.CircleLayer(
-          id: _secureSpotsSinglesLayerId,
-          sourceId: _secureSpotsSourceId,
+          id: _spotsSinglesLayerId,
+          sourceId: _spotsSourceId,
           filter: [
             '!',
             ['has', 'point_count'],
           ],
           circleColorExpression: [
-            'match',
-            ['get', 'security_tier'],
-            'enclosed_pod',
-            '#6D28D9',
-            'covered_shelter',
-            '#7C3AED',
-            '#5B21B6',
+            'case',
+            _isBikeCorralExpression,
+            '#13795B',
+            '#1E63B5',
           ],
-          circleRadiusExpression: _secureSinglesRadiusExpression(
-            selectedSecureId,
-          ),
-          circleOpacity: 0.95,
-          circleStrokeWidth: selectedSecureId == null ? 2.25 : null,
-          circleStrokeWidthExpression: selectedSecureId == null
+          circleRadiusExpression: _singlesRadiusExpression(selectedSiteId),
+          circleOpacity: 0.93,
+          circleStrokeWidth: selectedSiteId == null ? 2.0 : null,
+          circleStrokeWidthExpression: selectedSiteId == null
               ? null
-              : (_secureSinglesStrokeWidthProperty(selectedSecureId)
-                    as List<Object>),
+              : (_singlesStrokeWidthProperty(selectedSiteId) as List<Object>),
           circleStrokeColor: Colors.white.toARGB32(),
-          circleStrokeOpacity: 0.98,
-          visibility: secureVisibility,
-        ),
-      );
-    } catch (error) {
-      debugPrint('Error installing secure parking layers: $error');
-    }
-    if (!mounted || _mapboxMap == null) return;
-
-    _registerMapInteractions(map);
-
-    try {
-      await map.addSource(
-        mapbox.GeoJsonSource(
-          id: _savedSpotsSourceId,
-          data: _savedSpotsRepository.toGeoJsonString(),
-        ),
-      );
-      await map.addLayer(
-        mapbox.CircleLayer(
-          id: _savedSpotsRingLayerId,
-          sourceId: _savedSpotsSourceId,
-          circleRadius: 13.5,
-          circleOpacity: 0.0,
-          circleStrokeWidth: 2.5,
-          circleStrokeColor: _savedRingColor.toARGB32(),
           circleStrokeOpacity: 0.95,
+          visibility: regularVisibility,
         ),
       );
-    } catch (error) {
-      debugPrint('Error installing saved spots ring layer: $error');
-    }
+      if (!mounted || _mapboxMap == null) return;
 
-    try {
-      await map.addSource(
-        mapbox.GeoJsonSource(
-          id: _destinationSourceId,
-          data: _destinationGeoJson(),
-        ),
-      );
-      await map.addLayer(
-        mapbox.CircleLayer(
-          id: _destinationPinLayerId,
-          sourceId: _destinationSourceId,
-          circleRadius: 9.5,
-          circleColor: _destinationPinColor.toARGB32(),
-          circleStrokeWidth: 3.0,
-          circleStrokeColor: Colors.white.toARGB32(),
-        ),
-      );
-    } catch (error) {
-      debugPrint('Error installing destination pin layer: $error');
-    }
+      try {
+        final rawSecureUri = await _secureUriForActiveFilter(
+          initialFilter,
+          tier: _activeSecureTier,
+        );
+        final secureUri = await _resolveMapSourceUri(rawSecureUri);
+        if (!mounted || _mapboxMap == null) return;
 
-    if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-    });
+        await map.addSource(
+          mapbox.GeoJsonSource(
+            id: _secureSpotsSourceId,
+            data: secureUri,
+            cluster: true,
+            clusterRadius: 44,
+            clusterMaxZoom: 13,
+          ),
+        );
+        _lastAppliedSecureUri = secureUri;
+        if (showSecure) {
+          _pendingSourceIds.add(_secureSpotsSourceId);
+        }
+        await map.addLayer(
+          mapbox.CircleLayer(
+            id: _secureSpotsClusterLayerId,
+            sourceId: _secureSpotsSourceId,
+            filter: ['has', 'point_count'],
+            circleColorExpression: _secureClusterColorExpression(initialFilter),
+            circleRadiusExpression: [
+              'step',
+              ['get', 'point_count'],
+              17.0,
+              20,
+              22.0,
+              100,
+              27.0,
+            ],
+            circleOpacity: 0.92,
+            circleStrokeWidth: 2.0,
+            circleStrokeColor: ParkingMapScreen.clusterHaloColor.toARGB32(),
+            circleStrokeOpacity: 0.95,
+            visibility: secureVisibility,
+          ),
+        );
+        await map.addLayer(
+          mapbox.SymbolLayer(
+            id: _secureSpotsCountLayerId,
+            sourceId: _secureSpotsSourceId,
+            filter: ['has', 'point_count'],
+            textFieldExpression: ['get', 'point_count_abbreviated'],
+            textFont: ['DIN Offc Pro Medium', 'Arial Unicode MS Bold'],
+            textSize: 12.5,
+            textColor: _secureClusterTextColor(initialFilter).toARGB32(),
+            visibility: secureVisibility,
+          ),
+        );
+        final selectedSecureId = _selectedSecureSpot?.secureId;
+        await map.addLayer(
+          mapbox.CircleLayer(
+            id: _secureSpotsSinglesLayerId,
+            sourceId: _secureSpotsSourceId,
+            filter: [
+              '!',
+              ['has', 'point_count'],
+            ],
+            circleColorExpression: [
+              'match',
+              ['get', 'security_tier'],
+              'enclosed_pod',
+              '#6D28D9',
+              'covered_shelter',
+              '#7C3AED',
+              '#9A3412',
+            ],
+            circleRadiusExpression: _secureSinglesRadiusExpression(
+              selectedSecureId,
+            ),
+            circleOpacity: 0.95,
+            circleStrokeWidth: selectedSecureId == null ? 2.25 : null,
+            circleStrokeWidthExpression: selectedSecureId == null
+                ? null
+                : (_secureSinglesStrokeWidthProperty(selectedSecureId)
+                      as List<Object>),
+            circleStrokeColor: Colors.white.toARGB32(),
+            circleStrokeOpacity: 0.98,
+            visibility: secureVisibility,
+          ),
+        );
+      } catch (error) {
+        _pendingSourceIds.remove(_secureSpotsSourceId);
+        debugPrint('Error installing secure parking layers: $error');
+      }
+      if (!mounted || _mapboxMap == null) return;
+
+      _registerMapInteractions(map);
+
+      try {
+        await map.addSource(
+          mapbox.GeoJsonSource(
+            id: _savedSpotsSourceId,
+            data: _savedSpotsRepository.toGeoJsonString(),
+          ),
+        );
+        await map.addLayer(
+          mapbox.CircleLayer(
+            id: _savedSpotsRingLayerId,
+            sourceId: _savedSpotsSourceId,
+            circleRadius: 13.5,
+            circleOpacity: 0.0,
+            circleStrokeWidth: 2.5,
+            circleStrokeColor: _savedRingColor.toARGB32(),
+            circleStrokeOpacity: 0.95,
+          ),
+        );
+      } catch (error) {
+        debugPrint('Error installing saved spots ring layer: $error');
+      }
+
+      try {
+        await map.addSource(
+          mapbox.GeoJsonSource(
+            id: _destinationSourceId,
+            data: _destinationGeoJson(),
+          ),
+        );
+        await map.addLayer(
+          mapbox.CircleLayer(
+            id: _destinationPinLayerId,
+            sourceId: _destinationSourceId,
+            circleRadius: 9.5,
+            circleColor: _destinationPinColor.toARGB32(),
+            circleStrokeWidth: 3.0,
+            circleStrokeColor: Colors.white.toARGB32(),
+          ),
+        );
+      } catch (error) {
+        debugPrint('Error installing destination pin layer: $error');
+      }
+    } finally {
+      _sourceUpdatesInFlight = false;
+      if (_pendingSourceIds.isNotEmpty && _mapboxMap != null) {
+        _scheduleRenderFallback(timeout: const Duration(milliseconds: 4500));
+      } else {
+        _completePendingRender();
+      }
+    }
   }
 
   void _registerMapInteractions(mapbox.MapboxMap map) {
@@ -1686,8 +2168,19 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
     }
   }
 
+  void _onSourceDataLoaded(mapbox.SourceDataLoadedEventData eventData) {
+    if (eventData.loaded == false) return;
+    if (_pendingSourceIds.remove(eventData.id)) {
+      _completePendingRender();
+    }
+  }
+
   Future<void> _onMapIdle(mapbox.MapIdleEventData eventData) async {
     debugPrint('Map Idle');
+    if (!_sourceUpdatesInFlight && _pendingSourceIds.isNotEmpty) {
+      _pendingSourceIds.clear();
+      _completePendingRender();
+    }
   }
 
   @override
@@ -1717,9 +2210,17 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
           ),
           onMapCreated: _onMapCreated,
           onStyleLoadedListener: _onStyleLoaded,
+          onSourceDataLoadedListener: _onSourceDataLoaded,
           onMapIdleListener: _onMapIdle,
-          onMapLoadErrorListener: (event) =>
-              debugPrint('Mapbox load error: ${event.type} - ${event.message}'),
+          onMapLoadErrorListener: (event) {
+            debugPrint('Mapbox load error: ${event.type} - ${event.message}');
+            final sourceId = event.sourceId;
+            if (event.type == mapbox.MapLoadErrorType.SOURCE &&
+                sourceId != null &&
+                _pendingSourceIds.remove(sourceId)) {
+              _completePendingRender();
+            }
+          },
         );
 
     final baseBottom = math.max(24.0, safePadding.bottom + 12.0);
@@ -1899,7 +2400,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
                                                     ),
                                                   ),
                                                   if (_activeFilter
-                                                      .isSecureOverlay) ...[
+                                                      .showsShelteredSubcategories) ...[
                                                     const SizedBox(width: 4),
                                                     Semantics(
                                                       sortKey:
@@ -2013,7 +2514,7 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
                                                   ),
                                                 ),
                                                 if (_activeFilter
-                                                    .isSecureOverlay)
+                                                    .showsShelteredSubcategories)
                                                   Semantics(
                                                     sortKey:
                                                         const OrdinalSortKey(
@@ -2037,6 +2538,21 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
                                               ],
                                             ),
                                     ),
+                                    if (_isFilteringSpots && !_isLoading) ...[
+                                      const SizedBox(height: 6),
+                                      Padding(
+                                        padding: EdgeInsets.only(
+                                          left: 12,
+                                          right: compactLandscape
+                                              ? (isIOS ? 68.0 : 72.0)
+                                              : 12,
+                                        ),
+                                        child: _buildFilterLoadingPill(
+                                          isIOS: isIOS,
+                                          isDark: isDark,
+                                        ),
+                                      ),
+                                    ],
                                     if (_statusMessage != null) ...[
                                       const SizedBox(height: 6),
                                       Padding(
@@ -2216,6 +2732,76 @@ class _ParkingMapScreenState extends State<ParkingMapScreen>
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildFilterLoadingPill({
+    required bool isIOS,
+    required bool isDark,
+  }) {
+    final surfaceColor = MapOverlayStyle.surfaceColor(isDark: isDark);
+    final foregroundColor = MapOverlayStyle.foregroundColor(isDark: isDark);
+    final borderColor = MapOverlayStyle.borderColor(isDark: isDark);
+    final accentColor = _filterAccentColor(_activeFilter, isDark: isDark);
+    final baseStyle = isIOS
+        ? CupertinoTheme.of(context).textTheme.textStyle.copyWith(fontSize: 13)
+        : (Theme.of(context).textTheme.labelMedium ??
+              const TextStyle(fontSize: 13));
+    final textStyle = baseStyle.copyWith(
+      color: foregroundColor,
+      fontWeight: FontWeight.w600,
+    );
+
+    final spinner = ExcludeSemantics(
+      child: isIOS
+          ? CupertinoActivityIndicator(radius: 7, color: accentColor)
+          : SizedBox(
+              width: 15,
+              height: 15,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.0,
+                color: accentColor,
+              ),
+            ),
+    );
+
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          spinner,
+          const SizedBox(width: 8),
+          Flexible(child: Text(_filterLoadingLabel, style: textStyle)),
+        ],
+      ),
+    );
+
+    return Semantics(
+      key: const ValueKey('mapFilterLoadingPill'),
+      container: true,
+      liveRegion: true,
+      label: _filterLoadingLabel,
+      child: isIOS
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: surfaceColor,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: borderColor, width: 1.0),
+                boxShadow: MapOverlayStyle.ambientShadow(isDark: isDark),
+              ),
+              child: content,
+            )
+          : Material(
+              color: surfaceColor,
+              elevation: 2.0,
+              shadowColor: MapOverlayStyle.materialShadowColor(isDark: isDark),
+              shape: StadiumBorder(
+                side: BorderSide(color: borderColor, width: 1.0),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: content,
+            ),
     );
   }
 

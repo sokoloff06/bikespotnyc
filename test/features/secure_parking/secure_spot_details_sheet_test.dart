@@ -183,13 +183,16 @@ void main() {
 
           expect(
             tester
-                .getSemantics(find.bySemanticsLabel('All secure and covered parking'))
+                .getSemantics(find.bySemanticsLabel('All sheltered bike parking'))
                 .flagsCollection
                 .isSelected,
             Tristate.isTrue,
           );
+          expect(find.text('Garages'), findsNothing);
+          expect(find.text('Pods'), findsOneWidget);
+          expect(find.text('Shelters'), findsOneWidget);
 
-          await tester.tap(find.text('All Secure'));
+          await tester.tap(find.text('All Sheltered'));
           await tester.pumpAndSettle();
           expect(changes, isEmpty);
 
@@ -214,76 +217,102 @@ void main() {
   });
 
   group('SecureSpotDetailsSheet WCAG & behavior', () {
-    testWidgets('meets Android and iOS light/dark WCAG checks and triggers callbacks', (
+    testWidgets('meets Android and iOS light/dark WCAG checks for pods and garages and triggers callbacks', (
       WidgetTester tester,
     ) async {
-      for (final (platform, guideline) in <(TargetPlatform, AccessibilityGuideline)>[
-        (TargetPlatform.android, androidTapTargetGuideline),
-        (TargetPlatform.iOS, iOSTapTargetGuideline),
-      ]) {
-        for (final brightness in <Brightness>[Brightness.light, Brightness.dark]) {
-          final semanticsHandle = tester.ensureSemantics();
-          debugDefaultTargetPlatformOverride = platform;
-          try {
-            var navCount = 0;
-            var bookingCount = 0;
-            var svCount = 0;
-            var saveCount = 0;
-            var closeCount = 0;
+      for (final spot in <SecureSpot>[_podSpot, _garageSpot]) {
+        for (final (platform, guideline) in <(TargetPlatform, AccessibilityGuideline)>[
+          (TargetPlatform.android, androidTapTargetGuideline),
+          (TargetPlatform.iOS, iOSTapTargetGuideline),
+        ]) {
+          for (final brightness in <Brightness>[Brightness.light, Brightness.dark]) {
+            final semanticsHandle = tester.ensureSemantics();
+            debugDefaultTargetPlatformOverride = platform;
+            try {
+              var navCount = 0;
+              var bookingCount = 0;
+              var svCount = 0;
+              var saveCount = 0;
+              var closeCount = 0;
 
-            final sheet = SecureSpotDetailsSheet(
-              key: ValueKey<String>('$platform-$brightness'),
-              secureSpot: _podSpot,
-              onNavigatePressed: () => navCount++,
-              onOpenBookingPressed: () => bookingCount++,
-              onStreetViewPressed: () => svCount++,
-              onToggleSaved: () => saveCount++,
-              onClose: () => closeCount++,
-            );
+              final sheet = SecureSpotDetailsSheet(
+                key: ValueKey<String>('${spot.secureId}-$platform-$brightness'),
+                secureSpot: spot,
+                onNavigatePressed: () => navCount++,
+                onOpenBookingPressed: spot.bookingUrl == null
+                    ? null
+                    : () => bookingCount++,
+                onStreetViewPressed: () => svCount++,
+                onToggleSaved: () => saveCount++,
+                onClose: () => closeCount++,
+              );
 
-            await tester.pumpWidget(const SizedBox.shrink());
-            await tester.pumpWidget(
-              platform == TargetPlatform.iOS
-                  ? CupertinoApp(
-                      theme: MyApp.buildCupertinoTheme(brightness),
-                      home: CupertinoPageScaffold(
-                        child: Align(alignment: Alignment.bottomCenter, child: sheet),
+              await tester.pumpWidget(const SizedBox.shrink());
+              await tester.pumpWidget(
+                platform == TargetPlatform.iOS
+                    ? CupertinoApp(
+                        theme: MyApp.buildCupertinoTheme(brightness),
+                        home: CupertinoPageScaffold(
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: sheet,
+                          ),
+                        ),
+                      )
+                    : MaterialApp(
+                        theme: MyApp.buildMaterialTheme(brightness),
+                        home: Scaffold(
+                          body: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: sheet,
+                          ),
+                        ),
                       ),
-                    )
-                  : MaterialApp(
-                      theme: MyApp.buildMaterialTheme(brightness),
-                      home: Scaffold(
-                        body: Align(alignment: Alignment.bottomCenter, child: sheet),
-                      ),
-                    ),
-            );
-            await tester.pumpAndSettle();
+              );
+              await tester.pumpAndSettle();
 
-            expect(find.text('Oonee Pod — Atlantic Terminal'), findsOneWidget);
-            expect(find.text('Charging available'), findsOneWidget);
-            expect(find.text('Open Provider App / Info'), findsOneWidget);
+              expect(find.text(spot.name), findsOneWidget);
+              if (spot.securityTier == SecurityTier.enclosedPod) {
+                expect(find.text('Charging available'), findsOneWidget);
+                expect(find.text('Open Provider App / Info'), findsOneWidget);
+              } else {
+                expect(
+                  find.textContaining('NYC Local Law 51 (§ 20-327.1)'),
+                  findsOneWidget,
+                );
+              }
 
-            await expectLater(tester, meetsGuideline(guideline));
-            await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-            await expectLater(tester, meetsGuideline(textContrastGuideline));
+              await expectLater(tester, meetsGuideline(guideline));
+              await expectLater(
+                tester,
+                meetsGuideline(labeledTapTargetGuideline),
+              );
+              await expectLater(tester, meetsGuideline(textContrastGuideline));
 
-            await tester.tap(find.text('Navigate'));
-            await tester.tap(find.bySemanticsLabel('Save parking spot'));
-            await tester.tap(find.bySemanticsLabel('Close secure parking details'));
-            await tester.ensureVisible(find.text('Open Provider App / Info'));
-            await tester.tap(find.text('Open Provider App / Info'));
-            await tester.ensureVisible(find.text('Street View'));
-            await tester.tap(find.text('Street View'));
-            await tester.pumpAndSettle();
+              await tester.tap(find.text('Navigate'));
+              await tester.tap(find.bySemanticsLabel('Save parking spot'));
+              await tester.tap(
+                find.bySemanticsLabel('Close secure parking details'),
+              );
+              if (spot.bookingUrl != null) {
+                await tester.ensureVisible(
+                  find.text('Open Provider App / Info'),
+                );
+                await tester.tap(find.text('Open Provider App / Info'));
+              }
+              await tester.ensureVisible(find.text('Street View'));
+              await tester.tap(find.text('Street View'));
+              await tester.pumpAndSettle();
 
-            expect(navCount, 1);
-            expect(saveCount, 1);
-            expect(bookingCount, 1);
-            expect(svCount, 1);
-            expect(closeCount, 1);
-          } finally {
-            debugDefaultTargetPlatformOverride = null;
-            semanticsHandle.dispose();
+              expect(navCount, 1);
+              expect(saveCount, 1);
+              expect(bookingCount, spot.bookingUrl != null ? 1 : 0);
+              expect(svCount, 1);
+              expect(closeCount, 1);
+            } finally {
+              debugDefaultTargetPlatformOverride = null;
+              semanticsHandle.dispose();
+            }
           }
         }
       }

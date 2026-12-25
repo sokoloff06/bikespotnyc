@@ -3,7 +3,7 @@
 - **Slug:** `secure-parking-layer`
 - **Roadmap ID:** `DEV-P2-5` (`P2.6`)
 - **Owner / Strategist:** `product-strategist`
-- **Status:** `Implemented on develop (backend ETL + storage.rules pending live deploy approval)`
+- **Status:** `Live in production backend + on develop mobile (v1.4.0+21)`
 - **Target Module(s):** `sokoloff06/bikespotnyc-cloud` *(scheduled GeoJSON ETL -> Firebase Storage `/files/secure_parking.geojson`)* + `sokoloff06/bikespotnyc` (`lib/core/models/secure_spot.dart`, `lib/core/data/secure_spots_repository.dart`, `lib/features/secure_parking/`, `lib/features/map/parking_map_screen.dart`, `assets/secure_spots.geojson`)
 
 ---
@@ -92,5 +92,6 @@ Allowed `security_tier` values:
    - **Curated Enclosed Pods:** `functions/curated_secure_hubs.json` (`9` Oonee pods & Minis).
    - `functions/secure_parking_etl.py` + `fetch_secure_parking_daily` (`every day 09:30`, `512` MB) + `storage.rules` read-only `/files/secure_parking.geojson` validated via `firebase_validate_security_rules` (`OK: No errors detected.`) and `7/7` Python unit tests passing.
 3. ~~Implement mobile layer, bundled snapshot & tests~~ — **Done on `bikespotnyc` `develop`:** `assets/secure_spots.geojson` (`1,433` features / `877,253` bytes), `SecureSpot`, `SecureSpotsRepository` (atomic `.seed.tmp` / `.download.tmp` / `.filter.tmp` + `_inFlightSeed` dedupe + `findById`), `SpotFilter.secureOnly`, `SecureTierFilterBar`, violet Mapbox layers & tap interactions, `SecureSpotDetailsSheet`, `SecureBookingLauncher`, and `secure_layer_toggled` / `secure_hub_booking_opened` analytics (`dart analyze` clean, `127/127` Flutter tests passing).
-4. **Pending User Approval:** Promote `bikespotnyc-cloud` `develop -> main`, deploy `storage.rules` & `fetch_secure_parking_daily` (`--only storage`, `--only functions`), and seed initial `/files/secure_parking.geojson` in `bikespot-nyc` Cloud Storage.
+4. ~~Promote `bikespotnyc-cloud` `develop -> main` & deploy live~~ — **Done:** `storage.rules` and `fetch_secure_parking_daily` deployed live to `bikespot-nyc` (`2026-12-25`); both Cloud Scheduler jobs ran cleanly and `/files/bike_spots.geojson`, `/files/bike_spots.json`, and `/files/secure_parking.geojson` return `HTTP 200` (`internal/secure_parking_geocode_cache.json` returns `403`).
+5. **v1.4.0+21 UX Refinement (`develop`):** Split `Garages` (copper `#9A3412`) out from `Sheltered` (violet `#6D28D9`, with `All Sheltered` / `Pods` / `Shelters` subcategories), overlay `Sheltered` on `All`, align cluster color ramps per category, add `mapFilterLoadingPill` + `onSourceDataLoadedListener` loading tracking, and switch Android `MainActivity` to `singleTask`.
 5. Optional Phase 2 (`P2.8`): Add Firestore + App Check (`firestore-rules-author`) for crowd-reported garage bike acceptance (`"Accepted my bike"` / `"Refused e-bike"`).

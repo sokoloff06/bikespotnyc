@@ -166,8 +166,8 @@ class AnalyticsService {
     });
   }
 
-  /// Logs once when the user toggles the Secure & Covered parking overlay or
-  /// switches its tier filter.
+  /// Logs once when the user toggles the Sheltered or Garages overlay or
+  /// switches sheltered subcategories.
   ///
   /// Uses `'true'` / `'false'` string encoding for GA4 parameter compatibility.
   Future<void> logSecureLayerToggled({

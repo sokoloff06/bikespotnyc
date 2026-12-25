@@ -1,13 +1,21 @@
 /// Map filter modes for NYC bicycle parking spots.
 enum SpotFilter {
-  /// Shows all NYC bicycle parking spots (both corrals and sidewalk racks).
+  /// Shows regular NYC bike parking (corrals and sidewalk racks) plus
+  /// sheltered street parking (enclosed pods and DOT shelters).
   all(wireValue: 'all', label: 'All', semanticsLabel: 'All bike parking spots'),
 
-  /// Shows secure & covered bike parking (enclosed pods, garages, shelters).
-  secureOnly(
-    wireValue: 'secure',
-    label: 'Secure & Covered',
-    semanticsLabel: 'Secure and covered bike parking only',
+  /// Shows sheltered street bike parking (enclosed pods and DOT shelters).
+  shelteredOnly(
+    wireValue: 'sheltered',
+    label: 'Sheltered',
+    semanticsLabel: 'Sheltered bike parking only',
+  ),
+
+  /// Shows NYC Local Law 51 staffed indoor parking garages only.
+  garagesOnly(
+    wireValue: 'garages',
+    label: 'Garages',
+    semanticsLabel: 'Indoor parking garages only',
   ),
 
   /// Shows only NYC DOT in-street Bike Corrals.
@@ -40,8 +48,24 @@ enum SpotFilter {
   /// Screen-reader announcement label for this filter option.
   final String semanticsLabel;
 
-  /// Whether this filter activates the separate secure & covered parking overlay.
-  bool get isSecureOverlay => this == SpotFilter.secureOnly;
+  /// Whether the regular racks/corrals GeoJSON layer group should be visible.
+  bool get showsRegularLayer =>
+      this == SpotFilter.all ||
+      this == SpotFilter.corralsOnly ||
+      this == SpotFilter.sidewalkRacksOnly;
+
+  /// Whether the secure/sheltered GeoJSON layer group should be visible.
+  bool get showsSecureLayer =>
+      this == SpotFilter.all ||
+      this == SpotFilter.shelteredOnly ||
+      this == SpotFilter.garagesOnly;
+
+  /// Whether secondary `All Sheltered` / `Pods` / `Shelters` pills are shown.
+  bool get showsShelteredSubcategories => this == SpotFilter.shelteredOnly;
+
+  /// Whether this filter hides regular racks/corrals and shows only secure data.
+  bool get isSecureOnlyOverlay =>
+      this == SpotFilter.shelteredOnly || this == SpotFilter.garagesOnly;
 
   /// Returns whether GeoJSON [properties] identify a NYC DOT Bike Corral.
   static bool isBikeCorralProperties(Map<Object?, Object?>? properties) {
@@ -67,7 +91,8 @@ enum SpotFilter {
     switch (this) {
       case SpotFilter.all:
         return true;
-      case SpotFilter.secureOnly:
+      case SpotFilter.shelteredOnly:
+      case SpotFilter.garagesOnly:
         return false;
       case SpotFilter.corralsOnly:
         return isBikeCorralProperties(properties);
@@ -81,7 +106,8 @@ enum SpotFilter {
     switch (this) {
       case SpotFilter.all:
         return true;
-      case SpotFilter.secureOnly:
+      case SpotFilter.shelteredOnly:
+      case SpotFilter.garagesOnly:
         return false;
       case SpotFilter.corralsOnly:
         return isBikeCorralFeature(feature);

@@ -161,19 +161,38 @@ void main() {
       expect(SpotFilter.all.wireValue, 'all');
       expect(SpotFilter.all.label, 'All');
       expect(SpotFilter.all.semanticsLabel, 'All bike parking spots');
-      expect(SpotFilter.all.isSecureOverlay, isFalse);
+      expect(SpotFilter.all.showsRegularLayer, isTrue);
+      expect(SpotFilter.all.showsSecureLayer, isTrue);
+      expect(SpotFilter.all.showsShelteredSubcategories, isFalse);
+      expect(SpotFilter.all.isSecureOnlyOverlay, isFalse);
 
-      expect(SpotFilter.secureOnly.wireValue, 'secure');
-      expect(SpotFilter.secureOnly.label, 'Secure & Covered');
+      expect(SpotFilter.shelteredOnly.wireValue, 'sheltered');
+      expect(SpotFilter.shelteredOnly.label, 'Sheltered');
       expect(
-        SpotFilter.secureOnly.semanticsLabel,
-        'Secure and covered bike parking only',
+        SpotFilter.shelteredOnly.semanticsLabel,
+        'Sheltered bike parking only',
       );
-      expect(SpotFilter.secureOnly.isSecureOverlay, isTrue);
+      expect(SpotFilter.shelteredOnly.showsRegularLayer, isFalse);
+      expect(SpotFilter.shelteredOnly.showsSecureLayer, isTrue);
+      expect(SpotFilter.shelteredOnly.showsShelteredSubcategories, isTrue);
+      expect(SpotFilter.shelteredOnly.isSecureOnlyOverlay, isTrue);
+
+      expect(SpotFilter.garagesOnly.wireValue, 'garages');
+      expect(SpotFilter.garagesOnly.label, 'Garages');
+      expect(
+        SpotFilter.garagesOnly.semanticsLabel,
+        'Indoor parking garages only',
+      );
+      expect(SpotFilter.garagesOnly.showsRegularLayer, isFalse);
+      expect(SpotFilter.garagesOnly.showsSecureLayer, isTrue);
+      expect(SpotFilter.garagesOnly.showsShelteredSubcategories, isFalse);
+      expect(SpotFilter.garagesOnly.isSecureOnlyOverlay, isTrue);
 
       expect(SpotFilter.corralsOnly.wireValue, 'corrals');
       expect(SpotFilter.corralsOnly.label, 'Bike Corrals');
       expect(SpotFilter.corralsOnly.semanticsLabel, 'Bike Corrals only');
+      expect(SpotFilter.corralsOnly.showsRegularLayer, isTrue);
+      expect(SpotFilter.corralsOnly.showsSecureLayer, isFalse);
 
       expect(SpotFilter.sidewalkRacksOnly.wireValue, 'racks');
       expect(SpotFilter.sidewalkRacksOnly.label, 'Sidewalk Racks');
@@ -181,6 +200,8 @@ void main() {
         SpotFilter.sidewalkRacksOnly.semanticsLabel,
         'Sidewalk Racks only',
       );
+      expect(SpotFilter.sidewalkRacksOnly.showsRegularLayer, isTrue);
+      expect(SpotFilter.sidewalkRacksOnly.showsSecureLayer, isFalse);
     });
 
     test(
