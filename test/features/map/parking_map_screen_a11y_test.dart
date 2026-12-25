@@ -114,6 +114,7 @@ void main() {
 
   Widget buildScreen({
     bool initialLoading = false,
+    bool initialFilterLoading = false,
     Brightness brightness = Brightness.light,
     TextScaler textScaler = TextScaler.noScaling,
     EdgeInsets padding = EdgeInsets.zero,
@@ -130,6 +131,7 @@ void main() {
       analyticsService: analyticsService,
       mapWidgetBuilder: (_) => const SizedBox.expand(),
       initialLoading: initialLoading,
+      initialFilterLoading: initialFilterLoading,
       skipPlatformInit: true,
       initialFilter: initialFilter,
       initialSelectedSpot: initialSelectedSpot,
@@ -236,7 +238,7 @@ void main() {
           );
 
           final visitedLabels = <String>[];
-          for (var i = 0; i < 9; i++) {
+          for (var i = 0; i < 10; i++) {
             await tester.sendKeyEvent(LogicalKeyboardKey.tab);
             await tester.pump();
             final focusedContext = FocusManager.instance.primaryFocus?.context;
@@ -258,8 +260,8 @@ void main() {
                   ?.child;
               expect(textWidget, isNotNull);
               visitedLabels.add('filter:$i');
-              if (i == 4) {
-                // Activate third pill ("Bike Corrals") via Space key.
+              if (i == 5) {
+                // Activate fourth pill ("Bike Corrals") via Space key.
                 await tester.sendKeyEvent(LogicalKeyboardKey.space);
                 await tester.pumpAndSettle();
               }
@@ -284,9 +286,10 @@ void main() {
             'filter:3',
             'filter:4',
             'filter:5',
-            'zoom:6',
+            'filter:6',
             'zoom:7',
-            'fab:8',
+            'zoom:8',
+            'fab:9',
           ]);
 
           expect(analyticsSink.events, hasLength(1));
@@ -327,7 +330,7 @@ void main() {
           await tester.pumpAndSettle();
 
           final visitedGroups = <String>[];
-          for (var i = 0; i < 9; i++) {
+          for (var i = 0; i < 10; i++) {
             await tester.sendKeyEvent(LogicalKeyboardKey.tab);
             await tester.pump();
             final focusedContext = FocusManager.instance.primaryFocus?.context;
@@ -345,7 +348,7 @@ void main() {
                     .findAncestorWidgetOfExactType<SpotFilterBar>() !=
                 null) {
               visitedGroups.add('filter');
-              if (i == 4) {
+              if (i == 5) {
                 await tester.sendKeyEvent(LogicalKeyboardKey.enter);
                 await tester.pumpAndSettle();
               }
@@ -365,6 +368,7 @@ void main() {
           expect(visitedGroups, <String>[
             'search',
             'saved',
+            'filter',
             'filter',
             'filter',
             'filter',
@@ -653,7 +657,7 @@ void main() {
     );
 
     testWidgets(
-      'Secure & Covered filter shows SecureTierFilterBar, emits secure_layer_toggled, and opens SecureSpotDetailsSheet inline without overlap at 2.0x text scale',
+      'Sheltered filter shows SecureTierFilterBar with Pods/Shelters, Garages hides it, and SecureSpotDetailsSheet opens inline without overlap at 2.0x text scale',
       (WidgetTester tester) async {
         const secureSpot = SecureSpot(
           secureId: 'oonee-atlantic-terminal',
@@ -689,12 +693,22 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.byType(SecureTierFilterBar), findsNothing);
-          await tester.ensureVisible(find.text('Secure & Covered'));
+          await tester.ensureVisible(find.text('Sheltered'));
           await tester.pumpAndSettle();
-          await tester.tap(find.text('Secure & Covered'));
+          await tester.tap(find.text('Sheltered'));
           await tester.pumpAndSettle();
 
           expect(find.byType(SecureTierFilterBar), findsOneWidget);
+          expect(find.text('All Sheltered'), findsOneWidget);
+          expect(find.text('Pods'), findsOneWidget);
+          expect(find.text('Shelters'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(SecureTierFilterBar),
+              matching: find.text('Garages'),
+            ),
+            findsNothing,
+          );
           expect(
             analyticsSink.events.where((e) => e.$1 == 'secure_layer_toggled'),
             hasLength(1),
@@ -703,7 +717,7 @@ void main() {
             analyticsSink.events
                 .firstWhere((e) => e.$1 == 'secure_layer_toggled')
                 .$2,
-            <String, Object>{'enabled': 'true', 'tier_filter': 'all'},
+            <String, Object>{'enabled': 'true', 'tier_filter': 'sheltered'},
           );
 
           selectSecureSpot(secureSpot);
@@ -716,6 +730,27 @@ void main() {
           final sheetRect = tester.getRect(find.byType(SecureSpotDetailsSheet));
           expect(tierRect.overlaps(sheetRect), isFalse);
 
+          await tester.ensureVisible(find.text('Garages'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Garages'));
+          await tester.pumpAndSettle();
+          expect(find.byType(SecureTierFilterBar), findsNothing);
+          expect(
+            analyticsSink.events
+                .lastWhere((e) => e.$1 == 'map_filter_changed')
+                .$2,
+            <String, Object>{'filter': 'garages'},
+          );
+          expect(
+            analyticsSink.events
+                .lastWhere((e) => e.$1 == 'secure_layer_toggled')
+                .$2,
+            <String, Object>{
+              'enabled': 'true',
+              'tier_filter': 'staffed_garage',
+            },
+          );
+
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
           expect(find.byType(SecureSpotDetailsSheet), findsNothing);
@@ -723,6 +758,73 @@ void main() {
           tester.view.reset();
           debugDefaultTargetPlatformOverride = null;
           semanticsHandle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'renders non-blocking filter loading pill without overflow or overlap at 2.0x text scale on Android and iOS',
+      (WidgetTester tester) async {
+        final configs = <(TargetPlatform, Size, EdgeInsets)>[
+          (
+            TargetPlatform.android,
+            const Size(320, 480),
+            const EdgeInsets.only(top: 24),
+          ),
+          (
+            TargetPlatform.android,
+            const Size(480, 320),
+            const EdgeInsets.only(left: 24, right: 24),
+          ),
+          (
+            TargetPlatform.iOS,
+            const Size(320, 480),
+            const EdgeInsets.only(top: 59, bottom: 34),
+          ),
+          (
+            TargetPlatform.iOS,
+            const Size(480, 320),
+            const EdgeInsets.only(left: 44, right: 44, bottom: 21),
+          ),
+        ];
+
+        for (final (platform, size, padding) in configs) {
+          final semanticsHandle = tester.ensureSemantics();
+          debugDefaultTargetPlatformOverride = platform;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+          try {
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pumpWidget(
+              buildScreen(
+                initialLoading: false,
+                initialFilterLoading: true,
+                initialFilter: SpotFilter.sidewalkRacksOnly,
+                textScaler: const TextScaler.linear(2.0),
+                padding: padding,
+              ),
+            );
+            await tester.pump();
+
+            expect(tester.takeException(), isNull);
+            final pillFinder = find.byKey(
+              const ValueKey('mapFilterLoadingPill'),
+            );
+            expect(pillFinder, findsOneWidget);
+            expect(find.text('Updating spots…'), findsOneWidget);
+
+            final pillRect = tester.getRect(pillFinder);
+            final zoomRect = tester.getRect(find.byType(MapZoomControls));
+            final fabRect = tester.getRect(find.byType(AdaptiveFab));
+            expect(pillRect.overlaps(zoomRect), isFalse);
+            expect(pillRect.overlaps(fabRect), isFalse);
+
+            await expectLater(tester, meetsGuideline(textContrastGuideline));
+          } finally {
+            tester.view.reset();
+            debugDefaultTargetPlatformOverride = null;
+            semanticsHandle.dispose();
+          }
         }
       },
     );

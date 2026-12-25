@@ -6,10 +6,10 @@ import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
-/// Secondary horizontal pill strip for filtering NYC secure parking tiers
-/// (`All Secure`, `Pods`, `Garages`, `Shelters`).
+/// Secondary horizontal pill strip for filtering NYC sheltered street parking
+/// subcategories (`All Sheltered`, `Pods`, `Shelters`).
 class SecureTierFilterBar extends StatelessWidget {
-  /// Currently selected tier, or `null` for all secure & covered parking.
+  /// Currently selected sheltered tier, or `null` for both pods and shelters.
   final SecurityTier? selectedTier;
 
   /// Invoked once when the user selects a different tier filter.
@@ -25,7 +25,6 @@ class SecureTierFilterBar extends StatelessWidget {
   static const List<SecurityTier?> _options = <SecurityTier?>[
     null,
     SecurityTier.enclosedPod,
-    SecurityTier.staffedGarage,
     SecurityTier.coveredShelter,
   ];
 
@@ -76,10 +75,10 @@ class _TierPill extends StatelessWidget {
     required this.onTap,
   });
 
-  String get _label => tier?.shortLabel ?? 'All Secure';
+  String get _label => tier?.shortLabel ?? 'All Sheltered';
 
   String get _semanticsLabel =>
-      tier?.semanticsLabel ?? 'All secure and covered parking';
+      tier?.semanticsLabel ?? 'All sheltered bike parking';
 
   IconData? _iconData() {
     switch (tier) {

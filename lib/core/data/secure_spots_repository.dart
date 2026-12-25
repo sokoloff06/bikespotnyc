@@ -47,8 +47,13 @@ class SecureSpotsRepository {
   static const String _seedTempFileName = 'secure_parking.geojson.seed.tmp';
   static const String _downloadTempFileName =
       'secure_parking.geojson.download.tmp';
+  static const String _shelteredFileName = 'secure_parking_sheltered.geojson';
   static const String _filterTempSuffix = '.filter.tmp';
   static const String _lastUpdatedKey = 'secure_parking_last_updated_timestamp';
+  static const Set<String> _shelteredTierWireValues = <String>{
+    'enclosed_pod',
+    'covered_shelter',
+  };
 
   /// Creates a [SecureSpotsRepository] with optional dependency hooks for testing.
   SecureSpotsRepository({
@@ -83,8 +88,8 @@ class SecureSpotsRepository {
 
   final StreamController<String> _updatedController =
       StreamController<String>.broadcast();
-  final Map<SecurityTier, Future<String>> _inFlightTierDerivations =
-      <SecurityTier, Future<String>>{};
+  final Map<String, Future<String>> _inFlightDerivations =
+      <String, Future<String>>{};
   Map<String, SecureSpot>? _spotIndex;
   int _indexedGeneration = -1;
   Future<String>? _inFlightSeed;
@@ -154,23 +159,56 @@ class SecureSpotsRepository {
     if (tier == null) {
       return getInitialGeoJsonUri();
     }
-    final inFlight = _inFlightTierDerivations[tier];
+    return _getOrDeriveFilteredGeoJsonUri(
+      cacheKey: tier.wireValue,
+      fileName: _tierFileName(tier),
+      allowedTierWireValues: <String>{tier.wireValue},
+      legacyTierHook: tier,
+    );
+  }
+
+  /// Returns a ready-to-render local `file://` URI for sheltered street parking
+  /// (enclosed pods and covered DOT shelters, excluding commercial garages).
+  ///
+  /// When [subTier] is provided, delegates directly to [getGeoJsonUriForTier].
+  Future<String> getGeoJsonUriForSheltered({SecurityTier? subTier}) {
+    if (subTier != null) {
+      return getGeoJsonUriForTier(subTier);
+    }
+    return _getOrDeriveFilteredGeoJsonUri(
+      cacheKey: 'sheltered',
+      fileName: _shelteredFileName,
+      allowedTierWireValues: _shelteredTierWireValues,
+    );
+  }
+
+  Future<String> _getOrDeriveFilteredGeoJsonUri({
+    required String cacheKey,
+    required String fileName,
+    required Set<String> allowedTierWireValues,
+    SecurityTier? legacyTierHook,
+  }) {
+    final inFlight = _inFlightDerivations[cacheKey];
     if (inFlight != null) {
       return inFlight;
     }
 
     final completer = Completer<String>();
-    _inFlightTierDerivations[tier] = completer.future;
-    _resolveFilteredGeoJsonUri(tier).then(
+    _inFlightDerivations[cacheKey] = completer.future;
+    _resolveFilteredGeoJsonUri(
+      fileName: fileName,
+      allowedTierWireValues: allowedTierWireValues,
+      legacyTierHook: legacyTierHook,
+    ).then(
       (uri) {
-        if (identical(_inFlightTierDerivations[tier], completer.future)) {
-          _inFlightTierDerivations.remove(tier);
+        if (identical(_inFlightDerivations[cacheKey], completer.future)) {
+          _inFlightDerivations.remove(cacheKey);
         }
         completer.complete(uri);
       },
       onError: (Object error, StackTrace stackTrace) {
-        if (identical(_inFlightTierDerivations[tier], completer.future)) {
-          _inFlightTierDerivations.remove(tier);
+        if (identical(_inFlightDerivations[cacheKey], completer.future)) {
+          _inFlightDerivations.remove(cacheKey);
         }
         completer.completeError(error, stackTrace);
       },
@@ -178,9 +216,13 @@ class SecureSpotsRepository {
     return completer.future;
   }
 
-  Future<String> _resolveFilteredGeoJsonUri(SecurityTier tier) async {
+  Future<String> _resolveFilteredGeoJsonUri({
+    required String fileName,
+    required Set<String> allowedTierWireValues,
+    SecurityTier? legacyTierHook,
+  }) async {
     final supportDir = await _supportDirProvider();
-    final targetFile = File('${supportDir.path}/${_tierFileName(tier)}');
+    final targetFile = File('${supportDir.path}/$fileName');
     final tempFile = File('${targetFile.path}$_filterTempSuffix');
 
     while (true) {
@@ -201,7 +243,19 @@ class SecureSpotsRepository {
       }
 
       try {
-        await _filterFileWriter(sourceFile.path, tempFile.path, tier);
+        if (legacyTierHook != null &&
+            !identical(_filterFileWriter, _defaultFilterFileWriter)) {
+          await _filterFileWriter(sourceFile.path, tempFile.path, legacyTierHook);
+        } else {
+          final allowedList = allowedTierWireValues.toList(growable: false);
+          await Isolate.run(
+            () => _writeFilteredGeoJsonSync(
+              sourceFile.path,
+              tempFile.path,
+              allowedList,
+            ),
+          );
+        }
         if (_datasetGeneration != generation) {
           await _deleteIfExists(tempFile);
           continue;
@@ -232,17 +286,18 @@ class SecureSpotsRepository {
     String tempPath,
     SecurityTier tier,
   ) {
-    final tierWireValue = tier.wireValue;
+    final allowedList = <String>[tier.wireValue];
     return Isolate.run(
-      () => _writeFilteredGeoJsonSync(sourcePath, tempPath, tierWireValue),
+      () => _writeFilteredGeoJsonSync(sourcePath, tempPath, allowedList),
     );
   }
 
   static void _writeFilteredGeoJsonSync(
     String sourcePath,
     String tempPath,
-    String tierWireValue,
+    List<String> allowedTierWireValues,
   ) {
+    final allowedSet = allowedTierWireValues.toSet();
     final raw = File(sourcePath).readAsStringSync();
     final decoded = jsonDecode(raw);
     if (decoded is! Map<String, dynamic>) {
@@ -259,11 +314,12 @@ class SecureSpotsRepository {
       for (final feature in rawFeatures)
         if (feature is Map<Object?, Object?> &&
             feature['properties'] is Map<Object?, Object?> &&
-            (feature['properties'] as Map<Object?, Object?>)['security_tier']
-                    ?.toString()
-                    .trim()
-                    .toLowerCase() ==
-                tierWireValue)
+            allowedSet.contains(
+              (feature['properties'] as Map<Object?, Object?>)['security_tier']
+                  ?.toString()
+                  .trim()
+                  .toLowerCase(),
+            ))
           feature,
     ];
 
@@ -282,6 +338,7 @@ class SecureSpotsRepository {
   }
 
   Future<void> _invalidateTierCaches(Directory supportDir) async {
+    await _deleteIfExists(File('${supportDir.path}/$_shelteredFileName'));
     for (final tier in SecurityTier.values) {
       await _deleteIfExists(File('${supportDir.path}/${_tierFileName(tier)}'));
     }

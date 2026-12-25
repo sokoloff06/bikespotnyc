@@ -242,6 +242,84 @@ void main() {
       expect(await repo.findById('missing-id'), isNull);
     });
 
+    test('getGeoJsonUriForSheltered returns only pods and shelters, supports subTier, and invalidates on sync', () async {
+      final repo = createRepo();
+      addTearDown(repo.dispose);
+
+      final shelteredUri = await repo.getGeoJsonUriForSheltered();
+      final shelteredJson =
+          jsonDecode(
+                await File.fromUri(Uri.parse(shelteredUri)).readAsString(),
+              )
+              as Map<String, dynamic>;
+      final shelteredIds = (shelteredJson['features'] as List<dynamic>)
+          .map(
+            (f) =>
+                (f as Map<String, dynamic>)['properties']['secure_id']
+                    as String,
+          )
+          .toList();
+      expect(shelteredIds, <String>['v1-pod-1', 'v1-shelter-1']);
+      expect(shelteredIds, isNot(contains('v1-garage-1')));
+
+      final podsOnlyUri = await repo.getGeoJsonUriForSheltered(
+        subTier: SecurityTier.enclosedPod,
+      );
+      final podsJson =
+          jsonDecode(await File.fromUri(Uri.parse(podsOnlyUri)).readAsString())
+              as Map<String, dynamic>;
+      expect(
+        (podsJson['features'] as List<dynamic>)
+            .map(
+              (f) => (f as Map<String, dynamic>)['properties']['secure_id'],
+            )
+            .toList(),
+        <String>['v1-pod-1'],
+      );
+
+      final sheltersOnlyUri = await repo.getGeoJsonUriForSheltered(
+        subTier: SecurityTier.coveredShelter,
+      );
+      final sheltersJson =
+          jsonDecode(
+                await File.fromUri(Uri.parse(sheltersOnlyUri)).readAsString(),
+              )
+              as Map<String, dynamic>;
+      expect(
+        (sheltersJson['features'] as List<dynamic>)
+            .map(
+              (f) => (f as Map<String, dynamic>)['properties']['secure_id'],
+            )
+            .toList(),
+        <String>['v1-shelter-1'],
+      );
+
+      remoteDataSource
+        ..remoteTimestamp = DateTime.utc(2026, 12, 25, 16, 0)
+        ..onDownload = (dest) async {
+          await dest.writeAsString(
+            _sampleSecureCollection(tag: 'v2'),
+            flush: true,
+          );
+        };
+      expect(await repo.syncRemoteSpotsInBackground(), isTrue);
+
+      final refreshedUri = await repo.getGeoJsonUriForSheltered();
+      final refreshedJson =
+          jsonDecode(
+                await File.fromUri(Uri.parse(refreshedUri)).readAsString(),
+              )
+              as Map<String, dynamic>;
+      expect(
+        (refreshedJson['features'] as List<dynamic>)
+            .map(
+              (f) => (f as Map<String, dynamic>)['properties']['secure_id'],
+            )
+            .toList(),
+        <String>['v2-pod-1', 'v2-shelter-1'],
+      );
+    });
+
     test('syncs newer remote GeoJSON atomically, invalidates tier cache and index, and skips matching timestamp', () async {
       final repo = createRepo();
       addTearDown(repo.dispose);

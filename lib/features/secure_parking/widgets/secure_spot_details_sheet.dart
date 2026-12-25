@@ -96,19 +96,28 @@ class _SecureSpotDetailsSheetState extends State<SecureSpotDetailsSheet> {
       isDark: isDark,
     );
     final borderColor = MapOverlayStyle.borderColor(isDark: isDark);
-    final accentFill = MapOverlayStyle.secureViolet;
-    final accentFg = isDark
-        ? MapOverlayStyle.darkSecureViolet
+    final isGarage = spot.securityTier == SecurityTier.staffedGarage;
+    final accentFill = isGarage
+        ? MapOverlayStyle.garageCopper
         : MapOverlayStyle.secureViolet;
-    final focusColor = isDark
-        ? MapOverlayStyle.darkForeground
-        : MapOverlayStyle.secureViolet;
+    final accentFg = isGarage
+        ? (isDark
+              ? MapOverlayStyle.darkGarageCopper
+              : MapOverlayStyle.garageCopper)
+        : (isDark
+              ? MapOverlayStyle.darkSecureViolet
+              : MapOverlayStyle.secureViolet);
+    final focusColor = isDark ? MapOverlayStyle.darkForeground : accentFill;
 
-    final chipBg = isDark ? const Color(0xFF312E81) : const Color(0xFFF5F3FF);
-    final chipBorder = isDark
-        ? const Color(0xFF6366F1)
-        : const Color(0xFFDDD6FE);
-    final chipFg = isDark ? const Color(0xFFEDE9FE) : const Color(0xFF4C1D95);
+    final chipBg = isGarage
+        ? (isDark ? const Color(0xFF431407) : const Color(0xFFFFF7ED))
+        : (isDark ? const Color(0xFF312E81) : const Color(0xFFF5F3FF));
+    final chipBorder = isGarage
+        ? (isDark ? const Color(0xFFEA580C) : const Color(0xFFFED7AA))
+        : (isDark ? const Color(0xFF6366F1) : const Color(0xFFDDD6FE));
+    final chipFg = isGarage
+        ? (isDark ? const Color(0xFFFFEDD5) : const Color(0xFF7C2D12))
+        : (isDark ? const Color(0xFFEDE9FE) : const Color(0xFF4C1D95));
 
     final caveatBg = isDark ? const Color(0xFF3B2F13) : const Color(0xFFFFFBEB);
     final caveatBorder = isDark
