@@ -4,6 +4,16 @@
       "name": "review_control_50",
       "expression": "percent('exp_review_prompt_v1') <= 50",
       "tagColor": "INDIGO"
+    },
+    {
+      "name": "att_after_first_spot_33",
+      "expression": "percent('exp_ios_att_timing_v1') <= 33",
+      "tagColor": "TEAL"
+    },
+    {
+      "name": "att_after_first_nav_33",
+      "expression": "percent('exp_ios_att_timing_v1') between 33 and 66",
+      "tagColor": "PURPLE"
     }
   ],
   "parameters": {
@@ -23,7 +33,15 @@
       "defaultValue": {
         "value": "after_location"
       },
-      "description": "[PENDING PROD EXPERIMENT v1.4.0] 100% 'after_location' for testing & App Review. On v1.4.0 READY_FOR_SALE, add exp_ios_att_timing_v1: <=33 after_first_spot, 33..66 after_first_nav_resume, default after_location.",
+      "conditionalValues": {
+        "att_after_first_spot_33": {
+          "value": "after_first_spot"
+        },
+        "att_after_first_nav_33": {
+          "value": "after_first_nav_resume"
+        }
+      },
+      "description": "Active v1.4.0+ 3-arm iOS ATT timing experiment (seed exp_ios_att_timing_v1): 33% 'after_first_spot' (<=33), 33% 'after_first_nav_resume' (33..66), 34% default 'after_location'.",
       "valueType": "STRING"
     }
   }
