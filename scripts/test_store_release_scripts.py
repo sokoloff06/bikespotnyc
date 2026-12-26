@@ -137,12 +137,7 @@ class StoreAssetsContractTest(unittest.TestCase):
             "04_dark_mode_night_ride.png",
             "05_sheltered_secure_parking.png",
         ]
-        ios_expected_names = [
-            "01_nyc_overview.png",
-            "02_street_spot_details.png",
-            "03_bike_corrals_filter.png",
-            "04_dark_mode_night_ride.png",
-        ]
+        ios_expected_names = android_expected_names
 
         android_dir = shots_root / "android"
         self.assertEqual([p.name for p in sorted(android_dir.glob("*.png"))], android_expected_names)
