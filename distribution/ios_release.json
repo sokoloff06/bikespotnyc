@@ -1,12 +1,12 @@
 {
   "appId": "6753570808",
-  "versionString": "1.3.0",
+  "versionString": "1.4.0",
   "buildId": "",
-  "buildVersion": "19",
+  "buildVersion": "22",
   "releaseType": "AFTER_APPROVAL",
   "locale": "en-US",
   "storeListingFile": "distribution/store_listing/en-US.json",
   "screenshotsDir": "distribution/screenshots/en-US/ios",
-  "whatsNew": "Thanks for riding with BikeSpot NYC! Here's what's new:\n\n- Real street addresses: tap any pin for a quick map card with the street address, cross-streets, neighborhood, and rack photo without losing your place on the map.\n- Spot street corrals fast: all 837 NYC Bike Corrals stand out in green, with top filters for All, Bike Corrals, or Sidewalk Racks.\n- Smoother day & night rides: calmer map visuals, automatic dark-mode map, and one-thumb zoom & rotation.\n\nSafe rides out there!",
-  "reviewNotes": "No sign-in or account required. Open the interactive NYC map, use the top filter pills (All, Bike Corrals, Sidewalk Racks) or right-side +/- zoom controls, tap any bicycle rack or green corral marker to open its street-address details card and reference photo, and tap Navigate to launch turn-by-turn directions."
+  "whatsNew": "Thanks for riding with BikeSpot NYC! Here's what's new in 1.4.0:\n\n- Sheltered & garages: find 1,400+ Oonee pods, DOT shelters, and indoor bike-friendly garages alongside 38,300+ racks.\n- Search, Street View & Saved Spots: look up NYC addresses or paste map links, pull up for Street View, and bookmark favorites.\n- Crowd check-ins & NYC 311: verify racks, share optional photos, spot open 311 tickets, and report issues to NYC DOT.\n\nSafe rides out there!",
+  "reviewNotes": "No sign-in or account required (an anonymous device-scoped ID is created lazily only if a user submits an optional rack check-in, photo, or photo flag). Open the interactive NYC map to browse 38,300+ DOT racks and corrals. On iOS, after Location permission completes, the optional App Tracking Transparency (ATT) prompt appears; declining ATT keeps 100% of app functionality working normally. Use the search bar to look up any NYC address or paste a Google/Apple Maps link. The All filter shows sidewalk racks, bike corrals, and sheltered street parking (Oonee pods & DOT shelters). Switch to the violet Sheltered filter for Pods & Shelters subcategories, or the copper Garages filter for Local Law 51 indoor garages. Pull up any rack card for 1-tap Street View, anonymous community status check-ins (Still there, Damaged/Loose, Missing, Blocked), optional rack photo uploads with immediate Report photo flagging/removal (Guideline 1.2), open NYC 311 DOT ticket status, and Smart 311 Handoff (copy/text/open NYC 311). Tap the bookmark icon to save a spot, or tap Navigate for turn-by-turn directions. Privacy policy: https://bikespot.visokolov.com/privacy"
 }

@@ -1,20 +1,20 @@
 # BikeSpotNYC ("NYC Bicycle Parking")
 
-Cross-platform Flutter mobile app (`com.visokolov.bikespotnyc`, `v1.3.0+19`) that helps New York City cyclists find public bicycle parking racks and corrals on an interactive map and launch turn-by-turn directions in one tap.
+Cross-platform Flutter mobile app (`com.visokolov.bikespotnyc`, `v1.4.0+22`) that helps New York City cyclists find public bicycle parking racks and corrals on an interactive map and launch turn-by-turn directions in one tap.
 
 ## Features
 
-- **36,812 NYC DOT Bike Racks & Corrals:** Interactive Mapbox map (`mapbox_maps_flutter`) with real-time clustering (`spots-cluster`, `spots-count`, `spots-singles`) and tap interactions.
-- **Instant Offline-First Cold Start:** Seeds local storage atomically (`.seed.tmp`) from bundled `assets/spots.geojson` on first launch with zero network blocking—working reliably in subway dead zones and Airplane Mode—while syncing updates from Firebase Storage (`/files/bike_spots.geojson`) silently in the background via `.download.tmp` atomic rename.
+- **38,310 NYC DOT Bike Racks & Corrals + 1,433 Secure & Covered Locations:** Interactive Mapbox map (`mapbox_maps_flutter`) with real-time clustering (`spots-cluster`, `spots-count`, `spots-singles`) plus a violet **Secure & Covered** overlay (Oonee pods, DOT shelters, Local Law 51 garages).
+- **Instant Offline-First Cold Start & Daily Sync:** Seeds local storage atomically (`.seed.tmp`) from bundled `assets/spots.geojson` and `assets/secure_spots.geojson` on first launch with zero network blocking—working reliably in subway dead zones and Airplane Mode—while checking Firebase Storage (`/files/bike_spots.geojson` and `/files/secure_parking.geojson`) on cold start and warm resume (`>= 6h` interval) via `.download.tmp` atomic rename.
 - **Rack Details & Photos:** Displays borough, site ID, rack type (`Large Hoop`, `Small Hoop`, `U-Rack`, `Wave Rack`, `Bike Corral`, `Sled`, `Opal`, `Byrne`, `Staple`, `Other`), and rack reference imagery under `assets/images/racks/`.
 - **1-Tap Turn-by-Turn Navigation:** Launches Apple Maps, Google Maps, or Waze on iOS (`CupertinoActionSheet` via `map_launcher`), and `geo:` navigation intents (with `map_launcher` fallback) on Android.
 - **Platform-Adaptive & Accessible UI:** Native `CupertinoApp` on iOS and Material 3 `MaterialApp` on Android (light & dark themes), high-contrast primary palette (`#0056B3`), WCAG AA tap targets (`>=44x44` pt iOS / `>=48x48` dp Android), `Semantics` labels/headers/live regions, and `2.0x` dynamic text-scale support.
-- **Telemetry & Attribution:** Firebase Crashlytics error reporting, centralized multi-sink `AnalyticsService` (`parking_details` on tap, `navigation` on directions launch), and iOS On-Device Measurement (`GoogleAdsOnDeviceConversion`).
+- **Telemetry, Remote Config & Attribution:** Firebase Crashlytics error reporting, centralized `RemoteConfigService` (`remoteconfig.template.json` orthogonal experiments for review prompt & iOS ATT timing), multi-sink `AnalyticsService` with GA4 cohort user properties (`rc_review_variant`, `rc_att_variant`), and iOS On-Device Measurement (`GoogleAdsOnDeviceConversion`).
 
 ## Tech Stack & App Identity
 
 - **Application / Bundle ID:** `com.visokolov.bikespotnyc`
-- **Version:** `1.3.0+19` (`pubspec.yaml`)
+- **Version:** `1.4.0+20` (`pubspec.yaml`)
 - **Framework & SDK:** Flutter `>=3.47.7`, Dart `>=3.11.0 <4.0.0`
 - **Firebase Project:** `bikespot-nyc` (`firebase.json`)
 - **iOS Native Dependencies:** Swift Package Manager (`ios/Runner.xcodeproj`, deployment target `15.6`)
@@ -75,7 +75,7 @@ flutter run --dart-define-from-file=api_keys.json
 flutter analyze
 flutter test
 ```
-The automated test suite covers `93` unit, widget, and accessibility tests across `test/core/` and `test/features/`.
+The automated test suite covers `114` unit, widget, and accessibility tests across `test/core/` and `test/features/`.
 
 ## Release & CI/CD
 

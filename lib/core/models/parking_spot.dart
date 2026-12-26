@@ -97,6 +97,26 @@ class ParkingSpot {
     );
   }
 
+  /// Serializes this [ParkingSpot] into a GeoJSON-compatible properties map.
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'borough': borough,
+      'site_id': siteId,
+      'racktype': rackType.displayName,
+      'latitude': latitude,
+      'longitude': longitude,
+      if (ifoAddress != null) 'ifoaddress': ifoAddress,
+      if (onStreet != null) 'onstreet': onStreet,
+      if (fromStreet != null) 'fromstreet': fromStreet,
+      if (toStreet != null) 'tostreet': toStreet,
+      if (sideOfStreet != null) 'side_of_st': sideOfStreet,
+      if (neighborhood != null) 'ntaname': neighborhood,
+      if (boroughName != null) 'boroname': boroughName,
+      if (program != null) 'program': program,
+      if (dateInstalled != null) 'date_inst': dateInstalled,
+    };
+  }
+
   static double? _parseDouble(Object? raw) {
     if (raw is num) {
       return raw.toDouble();

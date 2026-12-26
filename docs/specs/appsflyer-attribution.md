@@ -37,7 +37,7 @@
 - **Platform Behavior:**
   - **iOS (`Cupertino`):** Uses only Apple's single native `ATTrackingManager` system dialog (no custom pre-prompt modal that could add tap friction or risk App Store Review Guideline `5.1.2(i)` rejection). Can be remotely bypassed via compile-time/Remote Config flag (`ENABLE_IOS_ATT`, default `true`) if relying strictly on owned-media OneLink + Firebase SKAdNetwork.
   - **Android (`Material`):** No ATT prompt exists on Android; `_attGate` completes synchronously during `initialize()`, and `AppsFlyerSdk.instance.start()` fires as soon as `registerSessionReadyListener` triggers.
-  - **OneLink Deep Linking (Optional / Phase 1b):** When a user opens a OneLink (`https://bikespotnyc.onelink.me/...` with `deep_link_value = <site_id>`, e.g., `S.0032922`) either with the app installed (direct deep link) or after installing from the store (deferred deep link), `registerDeepLinkListener` resolves the matching `ParkingSpot`, flies the Mapbox camera to its coordinates, and opens `ParkingSpotDetails`.
+  - **OneLink Deep Linking (Optional / Phase 1b):** When a user opens a OneLink (`https://bikespotnyc.onelink.me/...` with `deep_link_value = <site_id>`, e.g., `S.0032922`) either with the app installed (direct deep link) or after installing from the store (deferred deep link), `registerDeepLinkListener` emits a typed `DeepLinkTarget` into the shared `DeepLinkRouter` defined in [native-deep-linking.md](./native-deep-linking.md) (resolving the matching `ParkingSpot`, flying the Mapbox camera to its coordinates, and opening `SpotDetailsSheet`) — coexisting alongside native `bikespotnyc://`, `geo:`, and `https://bikespot.visokolov.com/...` (secondary `bikespot-nyc.web.app`) links without conflict.
 
 - **Edge Cases & Offline Behavior:**
   - **User Rejects ATT ("Ask App Not to Track") or Tracking Restricted in iOS Settings:** `ATTrackingManager` immediately returns `.denied` (`2`) or `.restricted` (`1`). `_attGate` releases immediately and `AppsFlyerSdk.instance.start()` **still fires** (IDFA is zeroed; attribution proceeds via OneLink probabilistic/first-party parameters, Google Ads SRN modeling where permitted, and Firebase's SKAdNetwork postback).
@@ -91,6 +91,9 @@
   - `android/app/build.gradle.kts` *(upgrade Java/Kotlin target `11` -> `17`)*
   - `android/build.gradle.kts` *(only if `appsflyer_sdk` subproject needs `org.jetbrains.kotlin.android` under AGP 9)*
   - `android/app/proguard-rules.pro` *(append AppsFlyer R8 keep rules)*
+- **Coexistence Prerequisites from [native-deep-linking.md](./native-deep-linking.md):**
+  - Keep `FlutterDeepLinkingEnabled = false` in `ios/Runner/Info.plist` and `flutter_deeplinking_enabled = false` in `android/app/src/main/AndroidManifest.xml` so Flutter does not hijack incoming Universal/App Links or OneLink URIs.
+  - Use host-based dispatch in `ios/Runner/SceneDelegate.swift` (`*.onelink.me` -> `AppsFlyerLib.shared().continue(userActivity, restorationHandler: nil)`, skipping native `DeepLinkBridge`), and keep `setIntent(intent)` in `MainActivity.kt` while skipping `*.onelink.me` on the native channel so both native links and OneLink emit cleanly into one shared Dart `DeepLinkRouter` (`2s` dedupe).
 - **Do Not Touch (Conflict Guard):**
   - Do **not** import `package:appsflyer_sdk/appsflyer_sdk.dart` in `lib/features/map/parking_map_screen.dart`, `lib/features/spot_details/parking_spot_details.dart`, `lib/features/spot_details/widgets/adaptive_details_body.dart`, or any `lib/features/**` UI widget.
   - Never invoke analytics or SDK configuration inside any `Widget.build()` method (`DEV-P0-2` moved `parking_details` logging to `_navigateToDetails` tap and `MapboxOptions.setAccessToken` to `initState()`).

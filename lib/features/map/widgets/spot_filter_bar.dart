@@ -8,11 +8,20 @@ import 'package:flutter/material.dart';
 
 /// Accessible horizontal filter pill bar for toggling NYC parking spot types.
 class SpotFilterBar extends StatelessWidget {
-  /// Calm brand blue fill for selected `All` and `Sidewalk Racks`.
+  /// Neutral slate fill for selected `All` (clears 4.5:1 AA).
+  static const Color selectedAllColor = MapOverlayStyle.allSlate;
+
+  /// Calm brand blue fill for selected `Sidewalk Racks`.
   static const Color selectedPrimaryColor = MapOverlayStyle.brandBlue;
 
   /// Calm sage-emerald fill for selected `Bike Corrals` (clears 4.5:1 AA).
   static const Color selectedCorralColor = MapOverlayStyle.corralGreen;
+
+  /// High-contrast violet fill for selected `Sheltered` (clears 4.5:1 AA).
+  static const Color selectedSecureColor = MapOverlayStyle.secureViolet;
+
+  /// Warm copper fill for selected `Garages` (clears 4.5:1 AA).
+  static const Color selectedGarageColor = MapOverlayStyle.garageCopper;
 
   /// Soft translucent light pill surface color.
   static const Color lightSurfaceColor = MapOverlayStyle.lightSurface;
@@ -94,9 +103,18 @@ class _SpotFilterPill extends StatelessWidget {
 
   Color _backgroundColor() {
     if (isSelected) {
-      return filter == SpotFilter.corralsOnly
-          ? SpotFilterBar.selectedCorralColor
-          : SpotFilterBar.selectedPrimaryColor;
+      switch (filter) {
+        case SpotFilter.all:
+          return SpotFilterBar.selectedAllColor;
+        case SpotFilter.shelteredOnly:
+          return SpotFilterBar.selectedSecureColor;
+        case SpotFilter.garagesOnly:
+          return SpotFilterBar.selectedGarageColor;
+        case SpotFilter.corralsOnly:
+          return SpotFilterBar.selectedCorralColor;
+        case SpotFilter.sidewalkRacksOnly:
+          return SpotFilterBar.selectedPrimaryColor;
+      }
     }
     return isDark
         ? SpotFilterBar.darkSurfaceColor
@@ -116,6 +134,16 @@ class _SpotFilterPill extends StatelessWidget {
     switch (filter) {
       case SpotFilter.all:
         return null;
+      case SpotFilter.shelteredOnly:
+        if (isSelected) return Colors.white;
+        return isDark
+            ? MapOverlayStyle.darkSecureViolet
+            : MapOverlayStyle.secureViolet;
+      case SpotFilter.garagesOnly:
+        if (isSelected) return Colors.white;
+        return isDark
+            ? MapOverlayStyle.darkGarageCopper
+            : MapOverlayStyle.garageCopper;
       case SpotFilter.corralsOnly:
         if (isSelected) return Colors.white;
         return isDark
@@ -154,7 +182,23 @@ class _SpotFilterPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (dotColor != null) ...[
+          if (filter == SpotFilter.shelteredOnly && dotColor != null) ...[
+            Icon(
+              isIOS ? CupertinoIcons.shield_fill : Icons.shield_rounded,
+              size: 13,
+              color: dotColor,
+            ),
+            const SizedBox(width: 6),
+          ] else if (filter == SpotFilter.garagesOnly && dotColor != null) ...[
+            Icon(
+              isIOS
+                  ? CupertinoIcons.building_2_fill
+                  : Icons.local_parking_rounded,
+              size: 14,
+              color: dotColor,
+            ),
+            const SizedBox(width: 6),
+          ] else if (dotColor != null) ...[
             DecoratedBox(
               decoration: BoxDecoration(
                 color: dotColor,

@@ -24,6 +24,18 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.visokolov.bikespotnyc.destination</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>bikespotnyc</string>
+				<string>geo</string>
+			</array>
+		</dict>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationQueriesSchemes</key>
@@ -41,13 +53,21 @@
 		<string>qqmap</string>
 		<string>here-location</string>
 		<string>tomtomgo</string>
+		<string>sms</string>
+		<string>tel</string>
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo of a bike rack to help other NYC cyclists verify its condition.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose a photo of a bike rack to attach to your community status report.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>BikeSpot NYC uses your location to show you on the map and help find nearby bike parking spots</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Your location is used to show nearby parking locations</string>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>BikeSpot NYC is built by a solo indie developer and free to use. Allowing tracking helps measure which cycling ads help NYC riders discover the app.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

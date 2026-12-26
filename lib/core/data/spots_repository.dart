@@ -149,7 +149,7 @@ class SpotsRepository {
   /// isolate via [Isolate.run] on cache miss, written atomically via
   /// `.filter.tmp` rename, and deduplicated across concurrent calls.
   Future<String> getGeoJsonUriForFilter(SpotFilter filter) {
-    if (filter == SpotFilter.all) {
+    if (filter == SpotFilter.all || filter.isSecureOnlyOverlay) {
       return getInitialGeoJsonUri();
     }
     final inFlight = _inFlightFilterDerivations[filter];
@@ -225,6 +225,8 @@ class SpotsRepository {
   static String _filteredFileName(SpotFilter filter) {
     switch (filter) {
       case SpotFilter.all:
+      case SpotFilter.shelteredOnly:
+      case SpotFilter.garagesOnly:
         return _geoJsonFileName;
       case SpotFilter.corralsOnly:
         return _corralsFileName;

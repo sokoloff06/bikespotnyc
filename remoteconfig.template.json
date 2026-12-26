@@ -1,0 +1,30 @@
+{
+  "conditions": [
+    {
+      "name": "review_control_50",
+      "expression": "percent('exp_review_prompt_v1') <= 50",
+      "tagColor": "INDIGO"
+    }
+  ],
+  "parameters": {
+    "review_prompt_variant": {
+      "defaultValue": {
+        "value": "after_2_navs"
+      },
+      "conditionalValues": {
+        "review_control_50": {
+          "value": "control"
+        }
+      },
+      "description": "MKT-P1-1 (active v1.3.0+): 50/50 indie review & share prompt ('after_2_navs' vs 'control'). Switch default to 'off' as an immediate kill-switch.",
+      "valueType": "STRING"
+    },
+    "att_prompt_variant": {
+      "defaultValue": {
+        "value": "after_location"
+      },
+      "description": "[PENDING PROD EXPERIMENT v1.4.0] 100% 'after_location' for testing & App Review. On v1.4.0 READY_FOR_SALE, add exp_ios_att_timing_v1: <=33 after_first_spot, 33..66 after_first_nav_resume, default after_location.",
+      "valueType": "STRING"
+    }
+  }
+}

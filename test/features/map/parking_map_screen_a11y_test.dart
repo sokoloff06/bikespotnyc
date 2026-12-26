@@ -2,13 +2,19 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bikespotnyc/core/analytics/analytics_service.dart';
+import 'package:bikespotnyc/core/data/secure_spots_repository.dart';
 import 'package:bikespotnyc/core/data/spots_repository.dart';
 import 'package:bikespotnyc/core/models/parking_spot.dart';
 import 'package:bikespotnyc/core/models/rack_type.dart';
+import 'package:bikespotnyc/core/models/secure_spot.dart';
+import 'package:bikespotnyc/core/models/spot_filter.dart';
 import 'package:bikespotnyc/features/map/parking_map_screen.dart';
 import 'package:bikespotnyc/features/map/widgets/adaptive_fab.dart';
 import 'package:bikespotnyc/features/map/widgets/map_zoom_controls.dart';
 import 'package:bikespotnyc/features/map/widgets/spot_filter_bar.dart';
+import 'package:bikespotnyc/features/search/widgets/map_search_bar.dart';
+import 'package:bikespotnyc/features/secure_parking/widgets/secure_spot_details_sheet.dart';
+import 'package:bikespotnyc/features/secure_parking/widgets/secure_tier_filter_bar.dart';
 import 'package:bikespotnyc/features/spot_details/widgets/spot_details_sheet.dart';
 import 'package:bikespotnyc/main.dart';
 // ignore: deprecated_member_use
@@ -69,6 +75,7 @@ void main() {
   late _RecordingAnalyticsSink analyticsSink;
   late AnalyticsService analyticsService;
   late SpotsRepository spotsRepository;
+  late SecureSpotsRepository secureSpotsRepository;
 
   setUp(() async {
     tempRoot = await Directory.systemTemp.createTemp('map_screen_a11y_test_');
@@ -85,10 +92,21 @@ void main() {
       remoteDataSource: _FakeRemoteSpotsDataSource(),
       databaseDeleter: (_) async {},
     );
+    secureSpotsRepository = SecureSpotsRepository(
+      supportDirProvider: () async => supportDir,
+      assetLoader: (_) async => ByteData.sublistView(
+        Uint8List.fromList(
+          utf8.encode('{"type":"FeatureCollection","features":[]}'),
+        ),
+      ),
+      prefsProvider: SharedPreferences.getInstance,
+      remoteDataSource: _FakeRemoteSpotsDataSource(),
+    );
   });
 
   tearDown(() async {
     spotsRepository.dispose();
+    secureSpotsRepository.dispose();
     if (await tempRoot.exists()) {
       await tempRoot.delete(recursive: true);
     }
@@ -96,21 +114,30 @@ void main() {
 
   Widget buildScreen({
     bool initialLoading = false,
+    bool initialFilterLoading = false,
     Brightness brightness = Brightness.light,
     TextScaler textScaler = TextScaler.noScaling,
     EdgeInsets padding = EdgeInsets.zero,
+    SpotFilter initialFilter = SpotFilter.all,
     ParkingSpot? initialSelectedSpot,
+    SecureSpot? initialSelectedSecureSpot,
     void Function(ValueSetter<ParkingSpot>)? onSpotSelectorReady,
+    void Function(ValueSetter<SecureSpot>)? onSecureSpotSelectorReady,
     List<NavigatorObserver> navigatorObservers = const <NavigatorObserver>[],
   }) {
     final screen = ParkingMapScreen(
       spotsRepository: spotsRepository,
+      secureSpotsRepository: secureSpotsRepository,
       analyticsService: analyticsService,
       mapWidgetBuilder: (_) => const SizedBox.expand(),
       initialLoading: initialLoading,
+      initialFilterLoading: initialFilterLoading,
       skipPlatformInit: true,
+      initialFilter: initialFilter,
       initialSelectedSpot: initialSelectedSpot,
+      initialSelectedSecureSpot: initialSelectedSecureSpot,
       onSpotSelectorReady: onSpotSelectorReady,
+      onSecureSpotSelectorReady: onSecureSpotSelectorReady,
     );
 
     if (defaultTargetPlatform == TargetPlatform.iOS) {
@@ -197,7 +224,7 @@ void main() {
     );
 
     testWidgets(
-      'traverses SpotFilterBar -> MapZoomControls -> AdaptiveFab via Tab and activates controls via Enter/Space on Android',
+      'traverses MapSearchBar -> SavedSpotsPillButton -> SpotFilterBar -> MapZoomControls -> AdaptiveFab via Tab and activates controls via Enter/Space on Android',
       (WidgetTester tester) async {
         final semanticsHandle = tester.ensureSemantics();
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -211,13 +238,21 @@ void main() {
           );
 
           final visitedLabels = <String>[];
-          for (var i = 0; i < 6; i++) {
+          for (var i = 0; i < 10; i++) {
             await tester.sendKeyEvent(LogicalKeyboardKey.tab);
             await tester.pump();
             final focusedContext = FocusManager.instance.primaryFocus?.context;
             expect(focusedContext, isNotNull);
 
             if (focusedContext!
+                    .findAncestorWidgetOfExactType<MapSearchBar>() !=
+                null) {
+              visitedLabels.add('search:$i');
+            } else if (focusedContext
+                    .findAncestorWidgetOfExactType<SavedSpotsPillButton>() !=
+                null) {
+              visitedLabels.add('saved:$i');
+            } else if (focusedContext
                     .findAncestorWidgetOfExactType<SpotFilterBar>() !=
                 null) {
               final textWidget = focusedContext
@@ -225,8 +260,8 @@ void main() {
                   ?.child;
               expect(textWidget, isNotNull);
               visitedLabels.add('filter:$i');
-              if (i == 1) {
-                // Activate second pill ("Bike Corrals") via Space key.
+              if (i == 5) {
+                // Activate fourth pill ("Bike Corrals") via Space key.
                 await tester.sendKeyEvent(LogicalKeyboardKey.space);
                 await tester.pumpAndSettle();
               }
@@ -245,12 +280,16 @@ void main() {
           }
 
           expect(visitedLabels, <String>[
-            'filter:0',
-            'filter:1',
+            'search:0',
+            'saved:1',
             'filter:2',
-            'zoom:3',
-            'zoom:4',
-            'fab:5',
+            'filter:3',
+            'filter:4',
+            'filter:5',
+            'filter:6',
+            'zoom:7',
+            'zoom:8',
+            'fab:9',
           ]);
 
           expect(analyticsSink.events, hasLength(1));
@@ -282,7 +321,7 @@ void main() {
     );
 
     testWidgets(
-      'traverses SpotFilterBar -> MapZoomControls -> AdaptiveFab via Tab and activates via Space/Enter on iOS',
+      'traverses MapSearchBar -> SavedSpotsPillButton -> SpotFilterBar -> MapZoomControls -> AdaptiveFab via Tab and activates via Space/Enter on iOS',
       (WidgetTester tester) async {
         final semanticsHandle = tester.ensureSemantics();
         debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -291,17 +330,25 @@ void main() {
           await tester.pumpAndSettle();
 
           final visitedGroups = <String>[];
-          for (var i = 0; i < 6; i++) {
+          for (var i = 0; i < 10; i++) {
             await tester.sendKeyEvent(LogicalKeyboardKey.tab);
             await tester.pump();
             final focusedContext = FocusManager.instance.primaryFocus?.context;
             expect(focusedContext, isNotNull);
 
             if (focusedContext!
+                    .findAncestorWidgetOfExactType<MapSearchBar>() !=
+                null) {
+              visitedGroups.add('search');
+            } else if (focusedContext
+                    .findAncestorWidgetOfExactType<SavedSpotsPillButton>() !=
+                null) {
+              visitedGroups.add('saved');
+            } else if (focusedContext
                     .findAncestorWidgetOfExactType<SpotFilterBar>() !=
                 null) {
               visitedGroups.add('filter');
-              if (i == 1) {
+              if (i == 5) {
                 await tester.sendKeyEvent(LogicalKeyboardKey.enter);
                 await tester.pumpAndSettle();
               }
@@ -319,6 +366,10 @@ void main() {
           }
 
           expect(visitedGroups, <String>[
+            'search',
+            'saved',
+            'filter',
+            'filter',
             'filter',
             'filter',
             'filter',
@@ -596,6 +647,179 @@ void main() {
               expect(sheetRect.overlaps(zoomRect), isFalse);
               expect(sheetRect.overlaps(fabRect), isFalse);
             }
+          } finally {
+            tester.view.reset();
+            debugDefaultTargetPlatformOverride = null;
+            semanticsHandle.dispose();
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'Sheltered filter shows SecureTierFilterBar with Pods/Shelters, Garages hides it, and SecureSpotDetailsSheet opens inline without overlap at 2.0x text scale',
+      (WidgetTester tester) async {
+        const secureSpot = SecureSpot(
+          secureId: 'oonee-atlantic-terminal',
+          name: 'Oonee Pod — Atlantic Terminal',
+          operator: 'Oonee',
+          securityTier: SecurityTier.enclosedPod,
+          latitude: 40.6844,
+          longitude: -73.9776,
+          address: '625 Atlantic Ave, Brooklyn, NY 11217',
+          borough: 'Brooklyn',
+          capacity: 20,
+          ebikeAllowed: true,
+          bookingUrl: 'https://www.oonee.us',
+        );
+
+        final semanticsHandle = tester.ensureSemantics();
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        tester.view.physicalSize = const Size(320, 480);
+        tester.view.devicePixelRatio = 1.0;
+        try {
+          final pushedRoutes = <Route<dynamic>>[];
+          final observer = _RecordingNavigatorObserver(pushedRoutes);
+          late ValueSetter<SecureSpot> selectSecureSpot;
+
+          await tester.pumpWidget(
+            buildScreen(
+              initialLoading: false,
+              textScaler: const TextScaler.linear(2.0),
+              onSecureSpotSelectorReady: (fn) => selectSecureSpot = fn,
+              navigatorObservers: <NavigatorObserver>[observer],
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.byType(SecureTierFilterBar), findsNothing);
+          await tester.ensureVisible(find.text('Sheltered'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Sheltered'));
+          await tester.pumpAndSettle();
+
+          expect(find.byType(SecureTierFilterBar), findsOneWidget);
+          expect(find.text('All Sheltered'), findsOneWidget);
+          expect(find.text('Pods'), findsOneWidget);
+          expect(find.text('Shelters'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(SecureTierFilterBar),
+              matching: find.text('Garages'),
+            ),
+            findsNothing,
+          );
+          expect(
+            analyticsSink.events.where((e) => e.$1 == 'secure_layer_toggled'),
+            hasLength(1),
+          );
+          expect(
+            analyticsSink.events
+                .firstWhere((e) => e.$1 == 'secure_layer_toggled')
+                .$2,
+            <String, Object>{'enabled': 'true', 'tier_filter': 'sheltered'},
+          );
+
+          selectSecureSpot(secureSpot);
+          await tester.pumpAndSettle();
+          expect(find.byType(SecureSpotDetailsSheet), findsOneWidget);
+          expect(pushedRoutes.whereType<PopupRoute<dynamic>>(), isEmpty);
+          expect(tester.takeException(), isNull);
+
+          final tierRect = tester.getRect(find.byType(SecureTierFilterBar));
+          final sheetRect = tester.getRect(find.byType(SecureSpotDetailsSheet));
+          expect(tierRect.overlaps(sheetRect), isFalse);
+
+          await tester.ensureVisible(find.text('Garages'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Garages'));
+          await tester.pumpAndSettle();
+          expect(find.byType(SecureTierFilterBar), findsNothing);
+          expect(
+            analyticsSink.events
+                .lastWhere((e) => e.$1 == 'map_filter_changed')
+                .$2,
+            <String, Object>{'filter': 'garages'},
+          );
+          expect(
+            analyticsSink.events
+                .lastWhere((e) => e.$1 == 'secure_layer_toggled')
+                .$2,
+            <String, Object>{
+              'enabled': 'true',
+              'tier_filter': 'staffed_garage',
+            },
+          );
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(find.byType(SecureSpotDetailsSheet), findsNothing);
+        } finally {
+          tester.view.reset();
+          debugDefaultTargetPlatformOverride = null;
+          semanticsHandle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'renders non-blocking filter loading pill without overflow or overlap at 2.0x text scale on Android and iOS',
+      (WidgetTester tester) async {
+        final configs = <(TargetPlatform, Size, EdgeInsets)>[
+          (
+            TargetPlatform.android,
+            const Size(320, 480),
+            const EdgeInsets.only(top: 24),
+          ),
+          (
+            TargetPlatform.android,
+            const Size(480, 320),
+            const EdgeInsets.only(left: 24, right: 24),
+          ),
+          (
+            TargetPlatform.iOS,
+            const Size(320, 480),
+            const EdgeInsets.only(top: 59, bottom: 34),
+          ),
+          (
+            TargetPlatform.iOS,
+            const Size(480, 320),
+            const EdgeInsets.only(left: 44, right: 44, bottom: 21),
+          ),
+        ];
+
+        for (final (platform, size, padding) in configs) {
+          final semanticsHandle = tester.ensureSemantics();
+          debugDefaultTargetPlatformOverride = platform;
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+          try {
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pumpWidget(
+              buildScreen(
+                initialLoading: false,
+                initialFilterLoading: true,
+                initialFilter: SpotFilter.sidewalkRacksOnly,
+                textScaler: const TextScaler.linear(2.0),
+                padding: padding,
+              ),
+            );
+            await tester.pump();
+
+            expect(tester.takeException(), isNull);
+            final pillFinder = find.byKey(
+              const ValueKey('mapFilterLoadingPill'),
+            );
+            expect(pillFinder, findsOneWidget);
+            expect(find.text('Updating spots…'), findsOneWidget);
+
+            final pillRect = tester.getRect(pillFinder);
+            final zoomRect = tester.getRect(find.byType(MapZoomControls));
+            final fabRect = tester.getRect(find.byType(AdaptiveFab));
+            expect(pillRect.overlaps(zoomRect), isFalse);
+            expect(pillRect.overlaps(fabRect), isFalse);
+
+            await expectLater(tester, meetsGuideline(textContrastGuideline));
           } finally {
             tester.view.reset();
             debugDefaultTargetPlatformOverride = null;

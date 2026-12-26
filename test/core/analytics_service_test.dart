@@ -1,6 +1,7 @@
 import 'package:bikespotnyc/core/analytics/analytics_service.dart';
 import 'package:bikespotnyc/core/models/parking_spot.dart';
 import 'package:bikespotnyc/core/models/rack_type.dart';
+import 'package:bikespotnyc/core/models/secure_spot.dart';
 import 'package:bikespotnyc/features/spot_details/parking_spot_details.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/cupertino.dart';
@@ -273,6 +274,55 @@ void main() {
             'map_filter_changed',
           ],
         );
+      },
+    );
+
+    test(
+      'dispatches secure_layer_toggled (string enabled) and secure_hub_booking_opened with sink error isolation',
+      () async {
+        final capturedErrors = <Object>[];
+        final healthySink = _RecordingAnalyticsSink();
+        final service = AnalyticsService(
+          sinks: <AnalyticsSink>[
+            _ThrowingAnalyticsSink(error: StateError('sync failure')),
+            healthySink,
+          ],
+          onError: (error, _) => capturedErrors.add(error),
+        );
+        const secureSpot = SecureSpot(
+          secureId: 'oonee-test',
+          name: 'Oonee Test',
+          operator: 'Oonee',
+          securityTier: SecurityTier.enclosedPod,
+          latitude: 40.7,
+          longitude: -73.98,
+          address: '1 Main St',
+        );
+
+        await service.logSecureLayerToggled(enabled: true, tierFilter: 'all');
+        await service.logSecureLayerToggled(
+          enabled: false,
+          tierFilter: 'enclosed_pod',
+        );
+        await service.logSecureHubBookingOpened(secureSpot);
+
+        expect(capturedErrors, hasLength(3));
+        expect(healthySink.events, hasLength(3));
+        expect(healthySink.events[0].name, 'secure_layer_toggled');
+        expect(healthySink.events[0].parameters, <String, Object>{
+          'enabled': 'true',
+          'tier_filter': 'all',
+        });
+        expect(healthySink.events[1].parameters, <String, Object>{
+          'enabled': 'false',
+          'tier_filter': 'enclosed_pod',
+        });
+        expect(healthySink.events[2].name, 'secure_hub_booking_opened');
+        expect(healthySink.events[2].parameters, <String, Object>{
+          'secure_id': 'oonee-test',
+          'operator': 'Oonee',
+          'security_tier': 'enclosed_pod',
+        });
       },
     );
   });

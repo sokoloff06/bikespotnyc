@@ -708,6 +708,8 @@ def _resolve_and_attach_build(
     configured_build_id: str,
     build_version: str,
     build_overridden: bool,
+    wait_for_build_seconds: int = 0,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> str:
     build_id = "" if build_overridden else configured_build_id
     build_attrs: dict[str, Any] = {}
@@ -730,22 +732,62 @@ def _resolve_and_attach_build(
             build_id = ""
 
     if not build_id:
-        _, builds_resp = client.request(
-            "GET",
-            "/builds",
-            params={
+        deadline = time.monotonic() + max(0, wait_for_build_seconds)
+        while True:
+            params: dict[str, Any] = {
                 "filter[app]": app_id,
                 "filter[version]": build_version,
-                "filter[processingState]": "VALID",
                 "limit": 5,
-            },
-        )
-        builds = builds_resp.get("data") or []
-        if not builds:
-            print(f"::error::No VALID build found for app={app_id} version={build_version}")
-            sys.exit(1)
-        build_id = builds[0]["id"]
-        build_attrs = builds[0].get("attributes") or {}
+            }
+            if wait_for_build_seconds <= 0:
+                params["filter[processingState]"] = "VALID"
+            _, builds_resp = client.request("GET", "/builds", params=params)
+            builds = builds_resp.get("data") or []
+
+            valid_build = next(
+                (
+                    b
+                    for b in builds
+                    if (b.get("attributes") or {}).get("processingState") == "VALID"
+                ),
+                None,
+            )
+            if valid_build is not None:
+                build_id = valid_build["id"]
+                build_attrs = valid_build.get("attributes") or {}
+                break
+
+            failed_build = next(
+                (
+                    b
+                    for b in builds
+                    if (b.get("attributes") or {}).get("processingState")
+                    in {"INVALID", "FAILED"}
+                ),
+                None,
+            )
+            if failed_build is not None:
+                failed_state = (failed_build.get("attributes") or {}).get(
+                    "processingState"
+                )
+                print(
+                    f"::error::Build {failed_build.get('id')} (version={build_version}) failed Apple processing with state={failed_state}"
+                )
+                sys.exit(1)
+
+            if time.monotonic() >= deadline:
+                print(
+                    f"::error::No VALID build found for app={app_id} version={build_version}"
+                )
+                sys.exit(1)
+
+            seen_states = [
+                (b.get("attributes") or {}).get("processingState") for b in builds
+            ]
+            print(
+                f"::notice::Waiting for build {build_version} to finish Apple processing (seen_states={seen_states})..."
+            )
+            sleep_fn(30.0)
 
     if build_attrs.get("processingState") != "VALID":
         print(
@@ -1401,6 +1443,12 @@ def main() -> int:
     sync_screenshots_flag = (
         os.environ.get("IOS_SYNC_SCREENSHOTS", "true").strip().lower() != "false"
     )
+    raw_wait = os.environ.get("IOS_WAIT_FOR_BUILD_SECONDS", "0").strip()
+    try:
+        wait_for_build_seconds = max(0, int(raw_wait)) if raw_wait else 0
+    except ValueError:
+        print(f"::error::Invalid IOS_WAIT_FOR_BUILD_SECONDS '{raw_wait}', expected integer")
+        return 1
     listing_fields: dict[str, str] = {}
     subtitle: str | None = None
     if sync_listing_flag:
@@ -1455,6 +1503,7 @@ def main() -> int:
         configured_build_id,
         build_version,
         bool(build_override),
+        wait_for_build_seconds=wait_for_build_seconds,
     )
     _ensure_beta_build_localization(client, build_id, locale, whats_new)
     _ensure_review_detail(client, ver_id, review_notes, prev_detail_attrs)

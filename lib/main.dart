@@ -1,11 +1,19 @@
 import 'dart:async';
 
 import 'package:bikespotnyc/core/analytics/analytics_service.dart';
+import 'package:bikespotnyc/core/config/remote_config_service.dart';
+import 'package:bikespotnyc/core/data/secure_spots_repository.dart';
 import 'package:bikespotnyc/core/data/spots_repository.dart';
+import 'package:bikespotnyc/features/att/att_prompt_service.dart';
+import 'package:bikespotnyc/features/crowd_reports/app_check_bootstrap.dart';
+import 'package:bikespotnyc/features/crowd_reports/crowd_report_service.dart';
+import 'package:bikespotnyc/features/crowd_reports/nyc_311_tickets_repository.dart';
 import 'package:bikespotnyc/features/map/parking_map_screen.dart';
 import 'package:bikespotnyc/features/review_prompt/review_prompt_navigation_sink.dart';
 import 'package:bikespotnyc/features/review_prompt/review_prompt_observer.dart';
 import 'package:bikespotnyc/features/review_prompt/review_prompt_service.dart';
+import 'package:bikespotnyc/features/saved_spots/saved_spots_repository.dart';
+import 'package:bikespotnyc/features/search/destination_search_service.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 // ignore: deprecated_member_use
@@ -33,22 +41,66 @@ Future<void> main() async {
   } else {
     debugPrint('Second main() run');
   }
-  final reviewPromptService = ReviewPromptService();
-  unawaited(reviewPromptService.initRemoteConfig());
+
+  final remoteConfigService = RemoteConfigService();
+  final reviewPromptService = ReviewPromptService(
+    remoteConfigSource: SharedRemoteConfigReviewSource(remoteConfigService),
+  );
   final analyticsService = AnalyticsService(
     sinks: <AnalyticsSink>[
       FirebaseAnalyticsSink(),
       ReviewPromptNavigationSink(reviewPromptService),
     ],
   );
+  final attPromptService = AttPromptService(
+    remoteConfig: remoteConfigService,
+    analytics: analyticsService,
+  );
+  final spotsRepository = SpotsRepository();
+  final secureSpotsRepository = SecureSpotsRepository();
+  final savedSpotsRepository = SavedSpotsRepository();
+  final destinationSearchService = DestinationSearchService(
+    spotsRepository: spotsRepository,
+  );
+  final crowdReportService = CrowdReportService(analytics: analyticsService);
+  final nyc311TicketsRepository = Nyc311TicketsRepository();
+
+  unawaited(AppCheckBootstrap.activateSafely());
+  unawaited(savedSpotsRepository.load());
+  unawaited(nyc311TicketsRepository.loadCachedTickets());
+  unawaited(
+    remoteConfigService.initAndFetch().then((_) {
+      return analyticsService.syncExperimentUserProperties(
+        reviewVariant: remoteConfigService.reviewPromptVariant,
+        attVariant: remoteConfigService.attPromptVariant,
+      );
+    }),
+  );
+
   runApp(
     MultiProvider(
       providers: [
+        Provider<RemoteConfigService>.value(value: remoteConfigService),
         Provider<ReviewPromptService>.value(value: reviewPromptService),
         Provider<AnalyticsService>.value(value: analyticsService),
+        Provider<AttPromptService>.value(value: attPromptService),
         Provider<SpotsRepository>(
-          create: (_) => SpotsRepository(),
+          create: (_) => spotsRepository,
           dispose: (_, repo) => repo.dispose(),
+        ),
+        Provider<SecureSpotsRepository>(
+          create: (_) => secureSpotsRepository,
+          dispose: (_, repo) => repo.dispose(),
+        ),
+        ChangeNotifierProvider<SavedSpotsRepository>.value(
+          value: savedSpotsRepository,
+        ),
+        Provider<DestinationSearchService>.value(
+          value: destinationSearchService,
+        ),
+        Provider<CrowdReportService>.value(value: crowdReportService),
+        Provider<Nyc311TicketsRepository>.value(
+          value: nyc311TicketsRepository,
         ),
       ],
       child: const MyApp(),
@@ -72,6 +124,9 @@ class MyApp extends StatefulWidget {
 
   /// Optional [AnalyticsService] override for testing.
   final AnalyticsService? analyticsService;
+
+  /// Optional [AttPromptService] override for testing.
+  final AttPromptService? attPromptService;
 
   /// Optional root home widget override for testing without platform map views.
   final Widget? home;
@@ -106,6 +161,7 @@ class MyApp extends StatefulWidget {
     super.key,
     this.reviewPromptService,
     this.analyticsService,
+    this.attPromptService,
     this.home,
   });
 
@@ -122,10 +178,12 @@ class _MyAppState extends State<MyApp> {
     super.initState();
     final reviewPromptService = _resolveReviewPromptService();
     final analyticsService = _resolveAnalyticsService();
+    final attPromptService = _resolveAttPromptService();
     _reviewPromptObserver = ReviewPromptObserver(
       service: reviewPromptService,
       analytics: analyticsService,
       navigatorKey: _navigatorKey,
+      attPromptService: attPromptService,
     );
     WidgetsBinding.instance.addObserver(_reviewPromptObserver);
   }
@@ -157,6 +215,18 @@ class _MyAppState extends State<MyApp> {
       return context.read<AnalyticsService>();
     } on ProviderNotFoundException {
       return AnalyticsService();
+    }
+  }
+
+  AttPromptService? _resolveAttPromptService() {
+    final injected = widget.attPromptService;
+    if (injected != null) {
+      return injected;
+    }
+    try {
+      return context.read<AttPromptService>();
+    } on ProviderNotFoundException {
+      return null;
     }
   }
 

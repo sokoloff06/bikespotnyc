@@ -130,15 +130,17 @@ class StoreAssetsContractTest(unittest.TestCase):
 
     def test_release_screenshots_exist_and_are_opaque_rgb_with_exact_dimensions(self) -> None:
         shots_root = REPO_ROOT / "distribution" / "screenshots" / "en-US"
-        expected_names = [
+        android_expected_names = [
             "01_nyc_overview.png",
             "02_street_spot_details.png",
             "03_bike_corrals_filter.png",
             "04_dark_mode_night_ride.png",
+            "05_sheltered_secure_parking.png",
         ]
+        ios_expected_names = android_expected_names
 
         android_dir = shots_root / "android"
-        self.assertEqual([p.name for p in sorted(android_dir.glob("*.png"))], expected_names)
+        self.assertEqual([p.name for p in sorted(android_dir.glob("*.png"))], android_expected_names)
         for p in sorted(android_dir.glob("*.png")):
             raw, sha = play_mod.validate_play_png(p)
             self.assertEqual(len(sha), 64)
@@ -146,7 +148,7 @@ class StoreAssetsContractTest(unittest.TestCase):
             self.assertEqual((w, h), (1080, 1920))
 
         iphone_dir = shots_root / "ios" / "iphone_67"
-        self.assertEqual([p.name for p in sorted(iphone_dir.glob("*.png"))], expected_names)
+        self.assertEqual([p.name for p in sorted(iphone_dir.glob("*.png"))], ios_expected_names)
         for p in sorted(iphone_dir.glob("*.png")):
             raw, md5_hex = ios_mod.validate_ios_png(
                 p, "APP_IPHONE_67", {(1260, 2736), (1290, 2796)}
@@ -156,7 +158,7 @@ class StoreAssetsContractTest(unittest.TestCase):
             self.assertEqual((w, h), (1260, 2736))
 
         ipad_dir = shots_root / "ios" / "ipad_pro_129"
-        self.assertEqual([p.name for p in sorted(ipad_dir.glob("*.png"))], expected_names)
+        self.assertEqual([p.name for p in sorted(ipad_dir.glob("*.png"))], ios_expected_names)
         for p in sorted(ipad_dir.glob("*.png")):
             raw, md5_hex = ios_mod.validate_ios_png(
                 p, "APP_IPAD_PRO_3GEN_129", {(2064, 2752), (2048, 2732)}
@@ -423,6 +425,70 @@ class IosSyncTest(unittest.TestCase):
                     ]
                 },
             )
+
+    def test_resolve_and_attach_build_polls_processing_until_valid(self) -> None:
+        polls = {"n": 0}
+        sleeps: list[float] = []
+
+        def handler(method: str, path: str, **kwargs: Any) -> tuple[int, dict[str, Any]]:
+            if (method, path) == ("GET", "/builds"):
+                polls["n"] += 1
+                state = "PROCESSING" if polls["n"] == 1 else "VALID"
+                return 200, {
+                    "data": [
+                        {
+                            "id": "build-20",
+                            "attributes": {
+                                "version": "20",
+                                "processingState": state,
+                                "usesNonExemptEncryption": False,
+                            },
+                        }
+                    ]
+                }
+            return 200, {}
+
+        client = _MockAscClient(handler)
+        resolved = ios_mod._resolve_and_attach_build(
+            client,
+            "6753570808",
+            "ver-140",
+            "",
+            "20",
+            False,
+            wait_for_build_seconds=120,
+            sleep_fn=sleeps.append,
+        )
+        self.assertEqual(resolved, "build-20")
+        self.assertEqual(polls["n"], 2)
+        self.assertEqual(sleeps, [30.0])
+
+    def test_resolve_and_attach_build_fails_fast_on_invalid(self) -> None:
+        def handler(method: str, path: str, **kwargs: Any) -> tuple[int, dict[str, Any]]:
+            if (method, path) == ("GET", "/builds"):
+                return 200, {
+                    "data": [
+                        {
+                            "id": "build-bad",
+                            "attributes": {"version": "20", "processingState": "INVALID"},
+                        }
+                    ]
+                }
+            return 200, {}
+
+        client = _MockAscClient(handler)
+        with self.assertRaises(SystemExit) as ctx:
+            ios_mod._resolve_and_attach_build(
+                client,
+                "6753570808",
+                "ver-140",
+                "",
+                "20",
+                False,
+                wait_for_build_seconds=120,
+                sleep_fn=lambda _: None,
+            )
+        self.assertEqual(ctx.exception.code, 1)
 
 
 if __name__ == "__main__":

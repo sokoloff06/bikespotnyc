@@ -14,11 +14,23 @@ class AdaptiveDetailsBody extends StatelessWidget {
   /// Callback invoked when the user taps the Navigate button.
   final VoidCallback onNavigatePressed;
 
+  /// Optional callback invoked when the user taps the Street View button.
+  final VoidCallback? onStreetViewPressed;
+
+  /// Whether [parkingSpot] is currently saved/bookmarked.
+  final bool isSaved;
+
+  /// Optional callback invoked when the user toggles the bookmark state.
+  final VoidCallback? onToggleSaved;
+
   /// Creates an [AdaptiveDetailsBody].
   const AdaptiveDetailsBody({
     super.key,
     required this.parkingSpot,
     required this.onNavigatePressed,
+    this.onStreetViewPressed,
+    this.isSaved = false,
+    this.onToggleSaved,
   });
 
   @override
@@ -158,6 +170,76 @@ class AdaptiveDetailsBody extends StatelessWidget {
               ],
               const SizedBox(height: 32),
               Center(child: navigateButton),
+              if (onStreetViewPressed != null) ...[
+                const SizedBox(height: 12),
+                Center(
+                  child: MergeSemantics(
+                    child: Semantics(
+                      button: true,
+                      label: 'Open Street View for $title',
+                      child: isIOS
+                          ? CupertinoButton(
+                              minimumSize: const Size(140, 44),
+                              focusColor: CupertinoTheme.of(context).primaryColor,
+                              onPressed: onStreetViewPressed,
+                              child: const ExcludeSemantics(
+                                child: Text('Street View'),
+                              ),
+                            )
+                          : OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(140, 48),
+                              ),
+                              onPressed: onStreetViewPressed,
+                              icon: const ExcludeSemantics(
+                                child: Icon(Icons.streetview_rounded),
+                              ),
+                              label: const ExcludeSemantics(
+                                child: Text('Street View'),
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+              ],
+              if (onToggleSaved != null) ...[
+                const SizedBox(height: 12),
+                Center(
+                  child: MergeSemantics(
+                    child: Semantics(
+                      button: true,
+                      label: isSaved
+                          ? 'Remove saved spot'
+                          : 'Save parking spot',
+                      child: isIOS
+                          ? CupertinoButton(
+                              minimumSize: const Size(140, 44),
+                              focusColor: CupertinoTheme.of(context).primaryColor,
+                              onPressed: onToggleSaved,
+                              child: ExcludeSemantics(
+                                child: Text(isSaved ? 'Saved' : 'Save Spot'),
+                              ),
+                            )
+                          : TextButton.icon(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(140, 48),
+                              ),
+                              onPressed: onToggleSaved,
+                              icon: ExcludeSemantics(
+                                child: Icon(
+                                  isSaved
+                                      ? Icons.bookmark_rounded
+                                      : Icons.bookmark_border_rounded,
+                                ),
+                              ),
+                              label: ExcludeSemantics(
+                                child: Text(isSaved ? 'Saved' : 'Save Spot'),
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
