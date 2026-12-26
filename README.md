@@ -1,6 +1,6 @@
 # BikeSpotNYC ("NYC Bicycle Parking")
 
-Cross-platform Flutter mobile app (`com.visokolov.bikespotnyc`, `v1.4.0+20`) that helps New York City cyclists find public bicycle parking racks and corrals on an interactive map and launch turn-by-turn directions in one tap.
+Cross-platform Flutter mobile app (`com.visokolov.bikespotnyc`, `v1.4.0+22`) that helps New York City cyclists find public bicycle parking racks and corrals on an interactive map and launch turn-by-turn directions in one tap.
 
 ## Features
 
